@@ -7,7 +7,7 @@ import random
 from . import core
 from .core import FAMS, FNAME, SPEC, label, near
 
-AGENTS = ["hunter", "evolver", "researcher", "backtester", "critic", "risk", "forward", "brain"]
+AGENTS = ["hunter", "evolver", "researcher", "backtester", "critic", "risk", "forward", "brain", "quant", "trader", "skeptic", "riskmgr", "chair", "coach"]
 DEFAULTS = {"fee_bps": 5, "fwd_bars": 40, "max_forward": 10, "max_promoted": 12, "research_batch": 250,
             "min_train_trades": 15, "evolve": True, "gate_sharpe": 0.5, "critic_oos_sharpe": 0.25, "stale_graveyard": 300}
 
@@ -44,7 +44,7 @@ class Lab:
 
     # ---------- helpers ----------
     def log(self, agent, text, kind="info"):
-        L = self.S["logs"][agent]
+        L = self.S["logs"].setdefault(agent, [])
         L.append({"d": self.today, "text": text, "kind": kind})
         del L[:-150]
 
@@ -169,27 +169,32 @@ class Lab:
             return
         self.add(child, "evolver", best, note)
 
-    def submit_ideas(self, ideas):
-        """Ideas from the Researcher (Claude). Validated strictly, then queued like any other."""
+    def validate_idea(self, o):
+        """Turn an untrusted idea dict (from an LLM) into a clean genome, or None."""
+        try:
+            fam = o["fam"]
+            if fam not in FAMS:
+                return None
+            p = {k: float(o["p"][k]) for k in SPEC[fam]}
+            return core.fix({"fam": fam, "p": p, "sl": float(o.get("sl", 3)), "tp": max(0.0, float(o.get("tp", 0))),
+                             "short": bool(o.get("short", False)),
+                             "sym": int(clamp_int(o.get("sym", 0), 0, len(self.symbols) - 1))}, self.rng)
+        except Exception:
+            return None
+
+    def submit_ideas(self, ideas, src="researcher", note_fn=None):
+        """Queue validated ideas from an LLM agent. note_fn(i, idea) -> journal note."""
         added = skipped = 0
-        for o in ideas[:5]:
-            try:
-                fam = o["fam"]
-                if fam not in FAMS:
-                    raise ValueError
-                p = {k: float(o["p"][k]) for k in SPEC[fam]}
-                g = core.fix({"fam": fam, "p": p, "sl": float(o.get("sl", 3)), "tp": max(0.0, float(o.get("tp", 0))),
-                              "short": bool(o.get("short", False)),
-                              "sym": int(clamp_int(o.get("sym", 0), 0, len(self.symbols) - 1))}, self.rng)
-            except Exception:
+        for i, o in enumerate(ideas[:5]):
+            g = self.validate_idea(o)
+            if g is None or self.in_graveyard(g):
                 skipped += 1
                 continue
-            if self.in_graveyard(g):
-                skipped += 1
-                continue
-            self.add(g, "researcher", None, "Claude hypothesis: " + str(o.get("hypothesis", "no reason given"))[:160])
+            note = note_fn(i, o) if note_fn else "Claude hypothesis: " + str(o.get("hypothesis", "no reason given"))[:160]
+            self.add(g, src, None, note)
             added += 1
-        self.log("researcher", f"Submitted {added} hypotheses, discarded {skipped}.", "ok" if added else "bad")
+        self.log(src, f"Submitted {added} hypotheses, discarded {skipped}.", "ok" if added else "bad")
+        return added
 
     # ---------- evaluators ----------
     def backtest(self, s):
@@ -255,6 +260,7 @@ class Lab:
         self.log("risk", f"{s['id']} approved for forward test.", "ok")
 
     def lesson(self, text):
+        self.S["lesson_n"] = self.S.get("lesson_n", 0) + 1
         self.S["lessons"].append({"d": self.today, "text": text})
         del self.S["lessons"][:-200]
         self.log("brain", text, "lesson")

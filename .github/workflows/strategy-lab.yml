@@ -2,7 +2,7 @@ name: strategy-lab
 on:
   schedule:
     - cron: "40 21 * * 1-5"   # daily, after the US close: update forward tests, research, trade
-    - cron: "15 */6 * * *"    # every 6 hours: research only
+    - cron: "15 3,9,15 * * *" # three more times a day: research and debate only
   workflow_dispatch:
     inputs:
       mode:
@@ -16,7 +16,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: strategy-lab
@@ -31,7 +31,8 @@ jobs:
           ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TRADE_ENABLED: ${{ vars.TRADE_ENABLED }}
-          MODE: ${{ github.event.schedule == '15 */6 * * *' && 'research' || (github.event.inputs.mode || 'all') }}
+          SESSION_MINUTES: ${{ vars.SESSION_MINUTES || '20' }}
+          MODE: ${{ github.event.schedule == '15 3,9,15 * * *' && 'research' || (github.event.inputs.mode || 'all') }}
         run: python -m lab.run --mode "$MODE"
       - name: Save state
         working-directory: .

@@ -56,3 +56,30 @@ Files: `lab/core.py` (strategies and backtest), `lab/lab.py` (agents), `lab/brok
 Result of 3 seeds each way (about 36,000 backtests per run): evolution gave about 2x the promotions per backtest, but
 promoted strategies returned about 0.8% a year (Sharpe 0.2) against 10.7% (Sharpe 0.70) for buying and holding the S&P 500,
 and backtests overstated real out-of-sample Sharpe by about 1.15 in both arms.
+
+## The debate desk (always evolving)
+
+With `ANTHROPIC_API_KEY` set, every run loops for `SESSION_MINUTES` (default 20): a research batch, then a **debate**, then
+repeat. The agents are Claude personas with their own skills (edit `agents/*.md` to change how they behave):
+
+| Agent | Job |
+|---|---|
+| Quant Researcher | proposes 4-5 hypotheses with a stated mechanism, defends and revises them |
+| Trader | attacks execution: turnover, costs, whipsaw, regime dependence |
+| Skeptic | assumes overfit; names the exact weakness and the test that would expose it |
+| Risk Manager | drawdown, concentration, correlation with promoted strategies |
+| Portfolio Manager (chair) | rules on each idea, rejects duplicates of the graveyard, sets the next research agenda |
+| Coach | after promotions and retirements, turns each agent's reflection into short heuristics |
+
+Debate flow: propose, critique (three critics), revise or drop, chair rules. Approved ideas are queued like any other
+idea and still face the Backtester, Critic, Risk Officer and 40 real days of forward test. An LLM can steer the search
+but cannot bypass the gates. The heuristics the Coach writes are stored in the state and appended to each agent's prompt,
+so the desk's judgment changes as outcomes arrive. Transcripts and playbooks are in `reports/debates.md`.
+
+**Cost.** Roughly 10 model calls per debate. At the default schedule (4 runs a day, 20-minute sessions) that is on the order
+of a hundred debates a day. Anthropic API usage is billed separately from a Claude subscription, so set a spending limit in
+the Anthropic console. GitHub Actions gives private repos 2,000 free minutes a month; this schedule uses about 2,400, so
+expect a few dollars of overage, or lower `SESSION_MINUTES` (repository variable) to stay inside the free tier.
+
+**Honest limit.** More debate does not create an edge that is not in the data. In the historical replay, evolution made the
+search more efficient but did not beat buy and hold. The desk will iterate forever; the forward test decides what survives.
