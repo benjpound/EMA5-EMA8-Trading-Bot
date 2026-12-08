@@ -101,4 +101,7 @@ def history(upto=None):
 
 def view(full, k):
     """The first k bars of a dataset: all the lab is allowed to see at that point in a replay."""
-    return {"dates": full["dates"][:k], "closes": {s: c[:k] for s, c in full["closes"].items()}}
+    out = {"dates": full["dates"][:k], "closes": {s: c[:k] for s, c in full["closes"].items()}}
+    if full.get("news"):
+        out["news"] = {s: z[:k] for s, z in full["news"].items()}
+    return out

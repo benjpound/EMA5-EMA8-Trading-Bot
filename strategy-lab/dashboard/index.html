@@ -107,8 +107,9 @@ const STEPS=[
  ['Portfolio check','Does it improve what already runs?','#a3e635'],
  ['Paper trading','True new bars, no hindsight','#34d399'],
 ];
-const AG={hunter:['Hunter','#22d3ee'],evolver:['Evolver','#a78bfa'],researcher:['Researcher','#fb923c'],backtester:['Backtester','#60a5fa'],critic:['Critic','#f472b6'],risk:['Risk Officer','#fbbf24'],forward:['Forward Tester','#34d399'],brain:['Archivist','#e5e7eb'],quant:['Quant','#38bdf8'],trader:['Trader','#4ade80'],skeptic:['Skeptic','#f87171'],riskmgr:['Risk Manager','#facc15'],chair:['Chair','#c4b5fd'],coach:['Coach','#fdba74']};
+const AG={scout:['News Scout','#2dd4bf'],hunter:['Hunter','#22d3ee'],evolver:['Evolver','#a78bfa'],researcher:['Researcher','#fb923c'],backtester:['Backtester','#60a5fa'],critic:['Critic','#f472b6'],risk:['Risk Officer','#fbbf24'],forward:['Forward Tester','#34d399'],brain:['Archivist','#e5e7eb'],quant:['Quant','#38bdf8'],trader:['Trader','#4ade80'],skeptic:['Skeptic','#f87171'],riskmgr:['Risk Manager','#facc15'],chair:['Chair','#c4b5fd'],coach:['Coach','#fdba74']};
 const JOBS={
+ scout:['News Scout','Scrapes live headlines (MarketWatch, CNBC, Yahoo Finance, the Fed, Google News) and downloads Alpaca news history, scores the tone of each headline, and times how long after publication we see it. Strategies can carry a news filter (trade only when tone is up, or only when down); it is backtested as if the headlines had not been seen yet, with a delay.','Ideas'],
  hunter:['Idea generator','Invents new strategies at random from the five families (SMA cross, RSI, Donchian, Bollinger, Momentum) with random settings, then sends them to Backtest. Produces the most volume and is not biased by past results.','Ideas'],
  evolver:['Breeder','Takes the best strategies from past training results and mutates or crosses them to find better neighbours. Avoids anything too close to a strategy that already failed.','Ideas'],
  researcher:['Debate output','Ideas that the Claude debate desk approved after arguing about them. They arrive in the pipeline under this name.','Ideas'],
@@ -123,12 +124,12 @@ const JOBS={
  riskmgr:['Risk Manager','Debate desk. Looks at drawdown, correlation with what already runs, and position size.','The Desk'],
  chair:['Chair','Debate desk. Rules on which ideas go to the Backtest and sets the agenda (what to explore or avoid next).','The Desk'],
  coach:['Coach','After outcomes come in, turns the agents reflections into short playbook rules that are fed back into their next prompts.','The Desk']};
-const GROUPS=[['The idea factory',['hunter','evolver','researcher']],['The testing line',['backtester','critic','risk','forward']],['The debate desk (Claude)',['quant','trader','skeptic','riskmgr','chair','coach']],['Memory',['brain']]];
+const GROUPS=[['The idea factory',['scout','hunter','evolver','researcher']],['The testing line',['backtester','critic','risk','forward']],['The debate desk (Claude)',['quant','trader','skeptic','riskmgr','chair','coach']],['Memory',['brain']]];
 const DEBATERS=['quant','trader','skeptic','riskmgr','chair','coach'];
 const FNAME={sma:'SMA cross',rsi:'RSI reversion',don:'Donchian breakout',boll:'Bollinger reversion',mom:'Momentum'};
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=x=>Number.isFinite(x)?x.toFixed(2):'-',pc=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'-',cl=v=>v>0?'pos':v<0?'neg':'dim';
-function label(s,sy){const p=s.p;const b={sma:`SMA ${p.fast}/${p.slow}`,rsi:`RSI ${p.n} ${p.lo}/${p.hi}`,don:`Donchian ${p.n}`,boll:`Bollinger ${p.n} ${p.k}σ`,mom:`Momentum ${p.n} >${p.th}%`}[s.fam];return `${b} · ${sy[s.sym]}${s.long===false?' short':''}`}
+function label(s,sy){const p=s.p;const b={sma:`SMA ${p.fast}/${p.slow}`,rsi:`RSI ${p.n} ${p.lo}/${p.hi}`,don:`Donchian ${p.n}`,boll:`Bollinger ${p.n} ${p.k}σ`,mom:`Momentum ${p.n} >${p.th}%`}[s.fam];return `${b} · ${sy[s.sym]}${s.long===false?' short':''}${s.nf===1?' · news up':s.nf===-1?' · news down':''}`}
 
 // ---------- 3D scene ----------
 const canvas=document.getElementById('gl');
@@ -142,7 +143,7 @@ scene.add(new THREE.AmbientLight(0x6a5cff,0.55));
 const sun=new THREE.DirectionalLight(0xbba8ff,0.7);sun.position.set(-30,60,20);scene.add(sun);
 
 // camera orbit
-const cs={yaw:0.5,pitch:0.72,dist:112,tx:0,tz:0,ty:0};
+const cs={yaw:0.5,pitch:0.72,dist:118,tx:0,tz:9,ty:0};
 let drag=null,dragMoved=0;
 canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,b:e.button};dragMoved=0;canvas.setPointerCapture(e.pointerId)});
 canvas.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;dragMoved+=Math.abs(dx)+Math.abs(dy);
@@ -200,6 +201,27 @@ const desk=new THREE.Group();desk.position.set(0,0,RING+22);scene.add(desk);
 {const t=new THREE.Mesh(new THREE.CylinderGeometry(7,7.4,.9,40),new THREE.MeshStandardMaterial({color:0x2c2068,emissive:0x8b5cf6,emissiveIntensity:.25}));t.position.y=.5;desk.add(t);
  const r=new THREE.Mesh(new THREE.TorusGeometry(7.1,.16,8,64),new THREE.MeshBasicMaterial({color:0xc4b5fd}));r.rotation.x=Math.PI/2;r.position.y=1;desk.add(r);
  const h=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex('rgba(167,139,250,1)'),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:.35}));h.scale.set(26,26,1);h.position.y=2;desk.add(h)}
+
+// ---------- idea flickers ----------
+const bulbTex=(()=>{const c=document.createElement('canvas');c.width=c.height=96;const x=c.getContext('2d');const g=x.createRadialGradient(48,48,2,48,48,46);g.addColorStop(0,'rgba(255,240,150,1)');g.addColorStop(.4,'rgba(255,214,90,.45)');g.addColorStop(1,'rgba(255,200,60,0)');x.fillStyle=g;x.fillRect(0,0,96,96);
+ x.font='40px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('\u{1F4A1}',48,50);return new THREE.CanvasTexture(c)})();
+const dotTex=glowTex('rgba(255,225,120,1)');
+const sparks=[];let lastSpeaker=null;
+function bulbAt(a,partner){
+ const m=new THREE.SpriteMaterial({map:bulbTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});const sp=new THREE.Sprite(m);sp.scale.set(3.2,3.2,1);sp.position.copy(a.g.position);sp.position.y+=5.6;scene.add(sp);
+ sparks.push({k:'bulb',sp,m,a,life:2.6,age:0});
+ const from=a.g.position.clone().setY(4.2),to=partner&&partner!==a?partner.g.position.clone().setY(4.2):from.clone().add(new THREE.Vector3(0,9,0));
+ for(let i=0;i<9;i++){const dm=new THREE.SpriteMaterial({map:dotTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});const d=new THREE.Sprite(dm);d.scale.set(1.1,1.1,1);scene.add(d);sparks.push({k:'dot',sp:d,m:dm,from,to,life:1.4,age:-i*0.09,arc:2+Math.random()*3,jit:(Math.random()-.5)*1.4})}
+}
+function tickSparks(dt,t){
+ for(let i=sparks.length-1;i>=0;i--){const q=sparks[i];q.age+=dt;
+  if(q.age<0){q.sp.visible=false;continue}q.sp.visible=true;
+  const u=Math.min(1,q.age/q.life);
+  if(q.k==='bulb'){q.sp.position.set(q.a.g.position.x,q.a.g.position.y+5.6+Math.sin(q.age*3)*.25+u*1.2,q.a.g.position.z);
+   const fl=u<.75?(Math.sin(q.age*38)>-.35?1:.15)*(.75+.25*Math.sin(q.age*11)):Math.max(0,(1-u)/.25);q.m.opacity=Math.max(0,fl);q.sp.scale.setScalar(3+Math.sin(q.age*20)*.35)}
+  else{q.sp.position.lerpVectors(q.from,q.to,u);q.sp.position.y+=Math.sin(u*Math.PI)*q.arc;q.sp.position.x+=q.jit*Math.sin(u*Math.PI);q.m.opacity=(1-u)*(0.6+0.4*Math.sin(t*40+i));q.sp.scale.setScalar(1.1*(1-u*.5))}
+  if(q.age>=q.life){scene.remove(q.sp);q.m.dispose();sparks.splice(i,1)}}
+}
 
 // ---------- agents ----------
 const agents={};const pickables=[];
@@ -308,6 +330,7 @@ function applyState(){
   const l=lastBy[n];const txt=(l&&l.text||'').toLowerCase();let p;
   if(DEBATERS.includes(n))p=deskSpot(DEBATERS.indexOf(n));
   else if(n==='hunter'||n==='evolver'||n==='researcher')p=stationAgentSpot(0,['hunter','evolver','researcher'].indexOf(n)/2);
+  else if(n==='scout')p=stationAgentSpot(0,-0.6);
   else if(n==='backtester')p=stationAgentSpot(1,.5);
   else if(n==='critic'){const i=/walk/.test(txt)?3:/monte/.test(txt)?4:/jitter/.test(txt)?5:/cost/.test(txt)?6:2;p=stationAgentSpot(i,.5)}
   else if(n==='risk')p=stationAgentSpot(7,.5);
@@ -325,7 +348,7 @@ function applyState(){
 }
 function renderFeed(L){
  const tabs=document.getElementById('tabs');
- tabs.innerHTML=['all',...DEBATERS,'hunter','evolver','researcher','backtester','critic','risk','forward','brain'].map(a=>`<button data-f="${a}" class="${feedFilter===a?'on':''}">${a==='all'?'Everyone':AG[a][0]}</button>`).join('');
+ tabs.innerHTML=['all',...DEBATERS,'scout','hunter','evolver','researcher','backtester','critic','risk','forward','brain'].map(a=>`<button data-f="${a}" class="${feedFilter===a?'on':''}">${a==='all'?'Everyone':AG[a][0]}</button>`).join('');
  const feed=document.getElementById('feed'),atB=feed.scrollHeight-feed.scrollTop-feed.clientHeight<40;
  feed.innerHTML=L.filter(l=>feedFilter==='all'||l.a===feedFilter).slice(-100).map(l=>{const [n,c]=AG[l.a]||[l.a,'#999'];const when=l.t?new Date(l.t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
   return `<div class="msg"><div class="av" style="background:${c}">${esc(n.split(' ').map(w=>w[0]).join('').slice(0,2))}</div><div class="bub ${l.kind||''}"><small style="color:${c}">${esc(n)} · ${esc(l.d)} ${when}</small>${esc(l.text)}</div></div>`}).join('')||'<div class="dim">Nothing yet.</div>';
@@ -343,7 +366,7 @@ function showTeam(focus){
  teamFocus=focus||null;const el=document.getElementById('team');if(!S){el.style.display='block';el.innerHTML='<span class="x" onclick="this.parentNode.style.display=\'none\'">close ✕</span>Waiting for the lab...';return}
  const L=logsFlat(),pb=S.playbooks||{};
  const card=n=>{const j=JOBS[n],lg=(S.logs[n]||[]),last=lg[lg.length-1];const when=last&&last.t?new Date(last.t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
-  return `<div class="ac ${focus===n?'hl':''}" id="ac_${n}"><div class="av" style="background:${AG[n][1]}">${esc(AG[n][0].split(' ').map(w=>w[0]).join('').slice(0,2))}</div><div style="min-width:0"><b style="color:${AG[n][1]}">${AG[n][0]}</b><span class="role">${j[0]} · works at ${j[2]} · ${lg.length} actions logged</span><p>${j[1]}</p>${last?`<div class="now"><span class="dim">Latest (${esc(last.d)} ${when}):</span> ${esc(last.text.slice(0,220))}</div>`:'<div class="now dim">Nothing yet.</div>'}${pb[n]&&pb[n].length?`<ul>${pb[n].map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div></div>`};
+  return `<div class="ac ${focus===n?'hl':''}" id="ac_${n}"><div class="av" style="background:${AG[n][1]}">${esc(AG[n][0].split(' ').map(w=>w[0]).join('').slice(0,2))}</div><div style="min-width:0"><b style="color:${AG[n][1]}">${AG[n][0]}</b><span class="role">${j[0]} · works at ${j[2]} · ${lg.length} actions logged</span><p>${j[1]}</p>${(()=>{const ac=S.act&&S.act[n];return ac&&ac.text&&(Date.now()/1000-ac.t)<(DEBATERS.includes(n)?240:20)?`<div class="now" style="border-color:#34d399"><b style="color:#7dffc4">Doing now:</b> ${esc(ac.text)}</div>`:''})()}${last?`<div class="now"><span class="dim">Latest (${esc(last.d)} ${when}):</span> ${esc(last.text.slice(0,220))}</div>`:'<div class="now dim">Nothing yet.</div>'}${pb[n]&&pb[n].length?`<ul>${pb[n].map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div></div>`};
  el.style.display='block';
  el.innerHTML=`<span class="x" id="tx">close ✕</span><h2>The team and their jobs</h2><div class="sub">${S.agenda?'Desk agenda: '+esc(S.agenda):'Everyone works on one goal: find strategies that survive every test and keep working on new data.'}</div>`+GROUPS.map(([g,ns])=>`<div class="grp">${g}</div>`+ns.map(card).join('')).join('');
  document.getElementById('tx').onclick=()=>{el.style.display='none';teamFocus=null};
@@ -387,9 +410,13 @@ function frame(){
   a.body.material.emissiveIntensity=.45+(a.speak>0?.8:0);
   // bubble queue
   if(a.bubble){a.bt-=dt;if(a.bt<=.5)a.bubble.style.opacity='0';if(a.bt<=0){a.bubble.remove();a.bubble=null}}
-  if(!a.bubble&&a.q.length){const l=a.q.shift();const el=document.createElement('div');el.className='bubble';el.innerHTML=`<b style="color:${AG[a.name][1]}">${AG[a.name][0]}</b>${esc(l.text.length>150?l.text.slice(0,147)+'…':l.text)}`;LAY.appendChild(el);a.bubble=el;a.bt=Math.max(4,Math.min(9,l.text.length/16));a.speak=1.2}
+  if(!a.bubble&&a.q.length){const l=a.q.shift();const el=document.createElement('div');el.className='bubble';el.innerHTML=`<b style="color:${AG[a.name][1]}">${AG[a.name][0]}</b>${esc(l.text.length>150?l.text.slice(0,147)+'…':l.text)}`;LAY.appendChild(el);a.bubble=el;a.bt=Math.max(4,Math.min(9,l.text.length/16));a.speak=1.2;bulbAt(a,lastSpeaker);lastSpeaker=a}
+  const ac=S&&S.act&&S.act[a.name],fresh=ac&&ac.text&&(Date.now()/1000-ac.t)<(DEBATERS.includes(a.name)?240:20);
+  const want=AG[a.name][0]+(fresh?'|'+ac.text:'');if(a._want!==want){a._want=want;a.tag.innerHTML=`<span style="color:${AG[a.name][1]}">${AG[a.name][0]}</span>`+(fresh?`<br><span style="font-weight:500;color:#cfc8ff;font-size:9.5px;white-space:normal;display:inline-block;max-width:190px">${esc(ac.text.slice(0,70))}</span>`:'')}
+  if(fresh&&DEBATERS.includes(a.name)&&Math.random()<dt*.35)bulbAt(a,null);
   const on=project(a.tag,a.g.position,3.4);if(a.bubble){if(on)project(a.bubble,a.g.position,4.6);else a.bubble.style.display='none'}
  }
+ tickSparks(dt,t);
  renderer.render(scene,cam);requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -397,7 +424,7 @@ requestAnimationFrame(frame);
 // ---------- polling ----------
 async function poll(){
  try{const r=await fetch('/api/state?'+Date.now());if(!r.ok)throw 0;const j=await r.json();
-  const same=S&&S.trials===j.trials&&S.meta.last_date===j.meta.last_date&&S.strategies.length===j.strategies.length&&Math.max(0,...Object.values(j.logs).flat().map(l=>l.t||0))===seenT;
+  const same=S&&JSON.stringify(S.act)===JSON.stringify(j.act)&&S.trials===j.trials&&S.meta.last_date===j.meta.last_date&&S.strategies.length===j.strategies.length&&Math.max(0,...Object.values(j.logs).flat().map(l=>l.t||0))===seenT;
   S=j;lastOk=Date.now();if(!same||first)applyState();
  }catch(e){}
  const age=(Date.now()-lastOk)/1000,c=document.getElementById('conn');c.textContent=lastOk&&age<15?'connected':'waiting for the lab';c.className='chip '+(lastOk&&age<15?'live':'stale');

@@ -141,3 +141,14 @@ scroll to zoom, right-drag or Shift-drag to pan, click a tower for its record. `
 
 Double-click `start-lab.bat` to start everything. `install-shortcuts.ps1` adds a Desktop shortcut and (optionally)
 starts the lab at every Windows login. The Critic now also runs a walk-forward check and a Monte Carlo drawdown check.
+
+## News indicator
+
+`lab/news.py` scrapes live headlines (MarketWatch, CNBC, Yahoo Finance, the Fed, Google News: no key needed) into
+`state/news_archive.jsonl`, recording when each was published and when we saw it so the access delay is measured. With
+Alpaca keys it also downloads Alpaca's news history (about 2015 on). Headlines are scored with a finance word list and
+turned into a daily tone z-score. A strategy can carry a news filter (`nf`): trade only when tone is up, or only when
+down. The series is causal: a headline only counts from the bar after it was published, plus `news_delay_bars` extra
+bars (config.json), and the z-score uses past days only. The lab's Critic gates apply to news strategies exactly as to
+any other. Try it on your own data with `python tools/news_backtest.py --csv your_daily_tone.csv`; without a file it runs
+a synthetic self-test that shows the delay effect (it proves the plumbing, not that news works).

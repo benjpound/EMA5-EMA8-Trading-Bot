@@ -9,7 +9,7 @@ import time
 from . import core
 from .core import FAMS, FNAME, SPEC, label, near
 
-AGENTS = ["hunter", "evolver", "researcher", "backtester", "critic", "risk", "forward", "brain", "quant", "trader", "skeptic", "riskmgr", "chair", "coach"]
+AGENTS = ["scout", "hunter", "evolver", "researcher", "backtester", "critic", "risk", "forward", "brain", "quant", "trader", "skeptic", "riskmgr", "chair", "coach"]
 DEFAULTS = {"fee_bps": 5, "fwd_bars": 40, "max_forward": 10, "max_promoted": 12, "research_batch": 250,
             "min_train_trades": 15, "evolve": True, "gate_sharpe": 0.5, "critic_oos_sharpe": 0.25, "stale_graveyard": 300}
 
@@ -43,6 +43,7 @@ class Lab:
         self.rng = random.Random(seed)
         self.today = self.dates[-1]
         self.by_id = {s["id"]: s for s in state["strategies"]}
+        self.news = data.get("news")  # {symbol: z-series aligned to dates} or None
         self.lock = threading.RLock()
         self.save = None  # set by the runner: a function that writes the state file, so the UI sees work live
         self._saved_at = 0.0
@@ -74,7 +75,8 @@ class Lab:
         return label(s, self.symbols)
 
     def ev(self, g, start, end, fee=None):
-        return core.run(g, self.c[g["sym"]], start, end, self.fee if fee is None else fee)
+        nw = self.news.get(self.symbols[g["sym"]]) if (self.news and g.get("nf")) else None
+        return core.run(g, self.c[g["sym"]], start, end, self.fee if fee is None else fee, news=nw)
 
     def hurdle(self):
         # Gate to reach the Critic. Deliberately modest: luck at the training stage is handled by the holdout,
@@ -162,6 +164,8 @@ class Lab:
     def hunter(self):
         fam = self.pick_fam()
         g = core.rand_genome(fam, len(self.symbols), self.rng)
+        if self.news and self.rng.random() < 0.5:
+            g["nf"] = self.rng.choice([1, -1])
         if self.in_graveyard(g):
             return
         w = self.fam_weights()
@@ -188,6 +192,9 @@ class Lab:
         else:
             child = core.mutate(best["g"], 0.25, self.rng)
             note = f"mutated {best['id']} (gen {best['gen']}, training Sharpe {best['sh']:.2f})"
+        if self.news and self.rng.random() < 0.15:
+            child["nf"] = self.rng.choice([0, 1, -1])
+            note += " (news filter " + {0: "off", 1: "up", -1: "down"}[child["nf"]] + ")"
         if self.in_graveyard(child):
             return
         self.add(child, "evolver", best, note)
@@ -200,7 +207,7 @@ class Lab:
                 return None
             p = {k: float(o["p"][k]) for k in SPEC[fam]}
             return core.fix({"fam": fam, "p": p, "sl": float(o.get("sl", 3)), "tp": max(0.0, float(o.get("tp", 0))),
-                             "short": bool(o.get("short", False)),
+                             "short": bool(o.get("short", False)), "nf": int(o.get("nf", 0) or 0) if self.news else 0,
                              "sym": int(clamp_int(o.get("sym", 0), 0, len(self.symbols) - 1))}, self.rng)
         except Exception:
             return None

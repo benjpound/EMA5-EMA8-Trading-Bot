@@ -6,11 +6,12 @@ import os
 import sys
 import time
 
-from . import core, data as datamod, debate, lab as labmod, llm
+from . import core, data as datamod, debate, lab as labmod, llm, news as newsmod
 from .broker import Broker, plan_orders, targets
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.path.join(ROOT, "state", "state.json")
+NEWS_ARCHIVE = os.path.join(ROOT, "state", "news_archive.jsonl")
 
 
 def load_json(p, default=None):
@@ -28,9 +29,22 @@ def save_json(p, obj):
     os.replace(tmp, p)
 
 
+def attach_news(d, cfg, items):
+    """Add the news z-series to a dataset (never fatal: the lab works without news)."""
+    try:
+        d["news"] = newsmod.build(items, d["dates"], list(d["closes"]), int(cfg.get("news_delay_bars", 1)))
+        ok = sum(1 for z in next(iter(d["news"].values())) if z is not None)
+        print(f"News indicator ready: {ok} of {len(d['dates'])} bars have a tone reading (delay {cfg.get('news_delay_bars', 1)} bar).")
+    except Exception as e:
+        print("News indicator skipped:", type(e).__name__, str(e)[:100])
+    return d
+
+
 def get_data(cfg, source, S=None, a=None):
     if source == "history":
         full = datamod.history()
+        if a is not None and a.news_csv:
+            attach_news(full, cfg, newsmod.load_csv(a.news_csv))
         pos = (S or {}).get("meta", {}).get("replay_pos", a.replay_start if a else 2500)
         return datamod.view(full, min(pos, len(full["dates"]))), full
     if source == "synthetic":
@@ -40,7 +54,16 @@ def get_data(cfg, source, S=None, a=None):
         sys.exit("ALPACA_KEY and ALPACA_SECRET must be set (as GitHub Actions secrets).")
     now = datetime.datetime.now(datetime.timezone.utc)
     end = (now.date() if now.hour >= 22 else now.date() - datetime.timedelta(days=1)).isoformat()  # never use a partial bar
-    return datamod.fetch_alpaca(cfg["symbols"], cfg["history_start"], end, key, sec), None
+    d = datamod.fetch_alpaca(cfg["symbols"], cfg["history_start"], end, key, sec)
+    if cfg.get("news", True):
+        try:
+            items = newsmod.fetch_alpaca_news(cfg["symbols"], cfg["history_start"], end, key, sec,
+                                              cache=os.path.join(os.path.dirname(STATE), "news_alpaca.jsonl"))
+            items += newsmod.load_archive(NEWS_ARCHIVE)
+            attach_news(d, cfg, items)
+        except Exception as e:
+            print("News download skipped:", type(e).__name__, str(e)[:100])
+    return d, None
 
 
 def main():
@@ -53,6 +76,7 @@ def main():
     ap.add_argument("--state", default=STATE)
     ap.add_argument("--claude-cli", action="store_true", help="debate through the locally installed, logged-in Claude Code CLI (no token needed)")
     ap.add_argument("--fast", action="store_true", help="use the smaller, quicker Claude model (haiku) for the debates")
+    ap.add_argument("--news-csv", help="optional date,score file (one news tone number per day) to use as the news indicator in history mode")
     ap.add_argument("--forever", action="store_true", help="keep running: one session, sleep, repeat. Ctrl+C or a PAUSE file stops it")
     ap.add_argument("--sleep-minutes", type=float, default=30, help="pause between sessions with --forever")
     ap.add_argument("--dashboard", action="store_true", help="open the live dashboard in your browser (http://127.0.0.1:8765)")
@@ -97,6 +121,25 @@ def _replay_done(a):
     return bool(S.get("meta", {}).get("replay_done"))
 
 
+def scout(lab, d, cfg, a):
+    """The News Scout: scrape live headlines (and time how late we see them), and report the current tone."""
+    try:
+        if a.source == "alpaca" and cfg.get("news_scrape", True):
+            lab.activity("scout", "scraping news feeds (MarketWatch, CNBC, Yahoo, the Fed, Google News)")
+            r = newsmod.collect(NEWS_ARCHIVE)
+            lag = (f"median {r['median_delay_s'] // 60} min, 90% within {r['p90_delay_s'] // 60} min"
+                   if r["median_delay_s"] is not None and r["p90_delay_s"] else "not enough dated headlines yet to time")
+            lab.log("scout", f"Scraped {r['new']} new headlines. Delay between a headline being published and us seeing it: {lag}."
+                    + (f" Feeds that failed: {', '.join(r['errors'])}." if r["errors"] else ""), "ok" if r["new"] else "info")
+        nw = d.get("news")
+        if nw:
+            now = ", ".join(f"{k} {z[-1]:+.1f}" for k, z in nw.items() if z[-1] is not None)
+            lab.log("scout", f"News tone z-score on {lab.today}: {now or 'not enough history yet'}. Strategies with a news filter only trade when it agrees.")
+        lab.activity("scout", None)
+    except Exception as e:
+        lab.log("scout", f"News step failed: {type(e).__name__}", "bad")
+
+
 def run_once(a):
     cfg = load_json(os.path.join(ROOT, "config.json"), {})
     if os.path.exists(os.path.join(ROOT, "PAUSE")):
@@ -116,6 +159,7 @@ def run_once(a):
                  f"Delete state\\state.json (or pass --state another.json) to start over with {a.source}.")
     lab = labmod.Lab(S, d, cfg, seed=int(time.time()) % 2**31)
     lab.save = lambda: save_json(a.state, S)
+    scout(lab, d, cfg, a)
     new_bars = d["dates"][-1] != S["meta"]["last_date"]
     S["runs"] += 1
 
