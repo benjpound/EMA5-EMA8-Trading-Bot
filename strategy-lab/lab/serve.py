@@ -22,9 +22,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
-        if path in ("/", "/index.html"):
-            with open(os.path.join(ROOT, "dashboard", "index.html"), "rb") as f:
+        pages = {"/": "index.html", "/index.html": "index.html", "/classic": "classic.html"}
+        if path in pages:
+            with open(os.path.join(ROOT, "dashboard", pages[path]), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        if path == "/vendor/three.module.min.js":
+            with open(os.path.join(ROOT, "dashboard", "vendor", "three.module.min.js"), "rb") as f:
+                return self._send(200, f.read(), "text/javascript; charset=utf-8")
         if path == "/api/state":
             try:
                 with open(self.state_path, "rb") as f:
