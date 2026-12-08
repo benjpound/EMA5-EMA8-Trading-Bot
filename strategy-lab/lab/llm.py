@@ -31,15 +31,17 @@ def find_claude():
     for root in (os.environ.get("APPDATA"), os.environ.get("LOCALAPPDATA")):
         if not root:
             continue
-        for sub in ("Claude/claude-code", "Claude/claude-code-vm", "AnthropicClaude", "Programs/claude"):
+        for sub in ("Claude-Data", "Claude/claude-code", "Claude/claude-code-vm", "AnthropicClaude", "Programs/claude"):
             base = os.path.join(root, sub)
             if os.path.isdir(base):
                 for dp, _, fs in os.walk(base):
                     for f in fs:
                         if f.lower() == "claude.exe":
                             cands.append(os.path.join(dp, f))
-                    if dp.count(os.sep) - base.count(os.sep) >= 3:
+                    if dp.count(os.sep) - base.count(os.sep) >= 6:
                         break
+    import glob
+    cands += glob.glob(os.path.join(home, ".vscode*", "extensions", "anthropic.claude-code-*", "resources", "native-binary", "claude.exe"))
     found = [c for c in cands if os.path.isfile(c)]
     found.sort(key=lambda c: os.path.getmtime(c), reverse=True)
     if found:
