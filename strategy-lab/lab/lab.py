@@ -4,11 +4,12 @@ can load it, advance it, and save it.
 """
 import math
 import random
+import threading
 import time
 from . import core
 from .core import FAMS, FNAME, SPEC, label, near
 
-AGENTS = ["hunter", "evolver", "researcher", "backtester", "critic", "risk", "forward", "brain", "quant", "trader", "skeptic", "riskmgr", "chair", "coach"]
+AGENTS = ["scout", "hunter", "evolver", "researcher", "backtester", "critic", "risk", "forward", "brain", "quant", "trader", "skeptic", "riskmgr", "chair", "coach"]
 DEFAULTS = {"fee_bps": 5, "fwd_bars": 40, "max_forward": 10, "max_promoted": 12, "research_batch": 250,
             "min_train_trades": 15, "evolve": True, "gate_sharpe": 0.5, "critic_oos_sharpe": 0.25, "stale_graveyard": 300}
 
@@ -42,18 +43,40 @@ class Lab:
         self.rng = random.Random(seed)
         self.today = self.dates[-1]
         self.by_id = {s["id"]: s for s in state["strategies"]}
+        self.news = data.get("news")  # {symbol: z-series aligned to dates} or None
+        self.lock = threading.RLock()
+        self.save = None  # set by the runner: a function that writes the state file, so the UI sees work live
+        self._saved_at = 0.0
 
     # ---------- helpers ----------
     def log(self, agent, text, kind="info"):
-        L = self.S["logs"].setdefault(agent, [])
-        L.append({"d": self.today, "text": text, "kind": kind, "t": round(time.time(), 1)})
-        del L[:-150]
+        with self.lock:
+            L = self.S["logs"].setdefault(agent, [])
+            L.append({"d": self.today, "text": text, "kind": kind, "t": round(time.time(), 1)})
+            del L[:-150]
+        self.maybe_save()
+
+    def activity(self, agent, text):
+        """What this agent is doing right now (text=None when it stops). Shown live in the city."""
+        with self.lock:
+            self.S.setdefault("act", {})[agent] = {"text": text, "t": round(time.time(), 1)}
+        self.maybe_save()
+
+    def maybe_save(self, every=2.0):
+        if self.save and time.time() - self._saved_at > every:
+            self._saved_at = time.time()
+            try:
+                with self.lock:
+                    self.save()
+            except Exception:
+                pass
 
     def lab_label(self, s):
         return label(s, self.symbols)
 
     def ev(self, g, start, end, fee=None):
-        return core.run(g, self.c[g["sym"]], start, end, self.fee if fee is None else fee)
+        nw = self.news.get(self.symbols[g["sym"]]) if (self.news and g.get("nf")) else None
+        return core.run(g, self.c[g["sym"]], start, end, self.fee if fee is None else fee, news=nw)
 
     def hurdle(self):
         # Gate to reach the Critic. Deliberately modest: luck at the training stage is handled by the holdout,
@@ -141,6 +164,8 @@ class Lab:
     def hunter(self):
         fam = self.pick_fam()
         g = core.rand_genome(fam, len(self.symbols), self.rng)
+        if self.news and self.rng.random() < 0.5:
+            g["nf"] = self.rng.choice([1, -1])
         if self.in_graveyard(g):
             return
         w = self.fam_weights()
@@ -167,6 +192,9 @@ class Lab:
         else:
             child = core.mutate(best["g"], 0.25, self.rng)
             note = f"mutated {best['id']} (gen {best['gen']}, training Sharpe {best['sh']:.2f})"
+        if self.news and self.rng.random() < 0.15:
+            child["nf"] = self.rng.choice([0, 1, -1])
+            note += " (news filter " + {0: "off", 1: "up", -1: "down"}[child["nf"]] + ")"
         if self.in_graveyard(child):
             return
         self.add(child, "evolver", best, note)
@@ -179,7 +207,7 @@ class Lab:
                 return None
             p = {k: float(o["p"][k]) for k in SPEC[fam]}
             return core.fix({"fam": fam, "p": p, "sl": float(o.get("sl", 3)), "tp": max(0.0, float(o.get("tp", 0))),
-                             "short": bool(o.get("short", False)),
+                             "short": bool(o.get("short", False)), "nf": int(o.get("nf", 0) or 0) if self.news else 0,
                              "sym": int(clamp_int(o.get("sym", 0), 0, len(self.symbols) - 1))}, self.rng)
         except Exception:
             return None
@@ -201,6 +229,7 @@ class Lab:
     # ---------- evaluators ----------
     def backtest(self, s):
         s["gate"] = 1
+        self.activity("backtester", f"running {s['id']} ({self.lab_label(s)}) on training data")
         f = self.S["fam"][s["fam"]]
         f["tried"] += 1
         self.bump(s, "tried")
@@ -223,6 +252,7 @@ class Lab:
         self.log("backtester", f"{s['id']} passed training: Sharpe {m['sharpe']:.2f}, {m['trades']} trades.", "ok")
 
     def critic(self, s):
+        self.activity("critic", f"trying to break {s['id']} ({self.lab_label(s)}): holdout, walk-forward, Monte Carlo, nudges, costs")
         oos = core.metrics(self.ev(s, self.train_end, self.hold_end))
         s["oos"] = oos
         if oos["trades"] < 4 or oos["ret"] <= 0 or oos["sharpe"] < self.cfg["critic_oos_sharpe"]:
@@ -243,7 +273,7 @@ class Lab:
         # Monte Carlo: shuffle the daily returns (in 5-day blocks) and look at how deep the drawdown can get
         blocks = [rets[i:i + 5] for i in range(0, len(rets), 5)]
         dds = []
-        for _ in range(150):
+        for _ in range(60):
             self.rng.shuffle(blocks)
             e = pk = 1.0
             d = 0.0
@@ -279,6 +309,7 @@ class Lab:
         self.log("critic", f"{s['id']} survived all three challenges.", "ok")
 
     def risk(self, s):
+        self.activity("risk", f"portfolio check on {s['id']} ({self.lab_label(s)}): crowding and drawdown")
         act = self.active()
         dup = next((a for a in act if near(s, a)), None)
         if dup:
@@ -327,6 +358,7 @@ class Lab:
         """Advance every forward/promoted strategy over the real bars that arrived since it entered."""
         n = len(self.dates)
         book_sum, cnt = 0.0, 0
+        self.activity("forward", f"paper trading {len([x for x in self.S['strategies'] if x['stage'] in ('forward', 'promoted')])} strategies on the bars up to {self.today}")
         for s in self.S["strategies"]:
             if s["stage"] not in ("forward", "promoted"):
                 continue

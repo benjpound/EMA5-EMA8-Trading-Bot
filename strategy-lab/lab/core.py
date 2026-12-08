@@ -40,12 +40,13 @@ def fix(g, rng):
     g["sl"] = round(clamp(g["sl"], 1, 8), 1)
     g["tp"] = 0 if g["tp"] == 0 else round(clamp(g["tp"], 3, 20), 1)
     g["short"] = bool(g["short"])
+    g["nf"] = max(-1, min(1, int(g.get("nf", 0) or 0)))  # news filter: 0 off, 1 trade only when news tone is up, -1 only when down
     return g
 
 
 def genome_of(g):
     return {"fam": g["fam"], "p": dict(g["p"]), "sl": g["sl"], "tp": g["tp"],
-            "short": g["short"], "sym": g["sym"]}
+            "short": g["short"], "sym": g["sym"], "nf": g.get("nf", 0)}
 
 
 def rand_genome(fam, nsym, rng):
@@ -68,7 +69,7 @@ def mutate(g, k, rng):
 
 
 def near(a, b):
-    if a["fam"] != b["fam"] or a["sym"] != b["sym"] or a["short"] != b["short"]:
+    if a["fam"] != b["fam"] or a["sym"] != b["sym"] or a["short"] != b["short"] or a.get("nf", 0) != b.get("nf", 0):
         return False
     for k in a["p"]:
         x, y = a["p"][k], b["p"][k]
@@ -82,7 +83,8 @@ def label(g, symbols):
     base = {"sma": f"SMA {p.get('fast')}/{p.get('slow')}", "rsi": f"RSI {p.get('n')} {p.get('lo')}/{p.get('hi')}",
             "don": f"Donchian {p.get('n')}", "boll": f"Bollinger {p.get('n')} {p.get('k')}σ",
             "mom": f"Momentum {p.get('n')} >{p.get('th')}%"}[g["fam"]]
-    return f"{base} · {symbols[g['sym']]}"
+    nf = g.get("nf", 0)
+    return f"{base} · {symbols[g['sym']]}" + (" · news up" if nf == 1 else " · news down" if nf == -1 else "")
 
 
 # ---------- indicators (all O(n)) ----------
@@ -206,10 +208,16 @@ def signals(g, c):
     return s
 
 
-def run(g, c, start, end, fee):
+def run(g, c, start, end, fee, news=None):
     """Backtest bars [start, end). Returns dict with rets, eqs, trades and 'next' (position for bar `end`)."""
     c = c[:end]
     sig = signals(g, c)
+    nf = g.get("nf", 0)
+    if nf and news is not None:  # news filter: flat unless the (already lagged) tone z-score agrees
+        for i in range(len(sig)):
+            z = news[i] if i < len(news) else None
+            if z is None or z * nf <= 0:
+                sig[i] = 0
     sl, tp = g["sl"] / 100, g["tp"] / 100
     pos = blocked = 0
     entry = 0.0
