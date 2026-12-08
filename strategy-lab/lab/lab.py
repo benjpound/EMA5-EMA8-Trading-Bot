@@ -4,6 +4,7 @@ can load it, advance it, and save it.
 """
 import math
 import random
+import time
 from . import core
 from .core import FAMS, FNAME, SPEC, label, near
 
@@ -45,7 +46,7 @@ class Lab:
     # ---------- helpers ----------
     def log(self, agent, text, kind="info"):
         L = self.S["logs"].setdefault(agent, [])
-        L.append({"d": self.today, "text": text, "kind": kind})
+        L.append({"d": self.today, "text": text, "kind": kind, "t": round(time.time(), 1)})
         del L[:-150]
 
     def lab_label(self, s):
@@ -294,6 +295,9 @@ class Lab:
             r = self.ev(s, s["fwd_from"], n)
             m = core.metrics(r)
             s["fwd"], s["next"] = m, r["next"]
+            eq = r["eqs"]
+            step = max(1, len(eq) // 300)
+            s["curve"] = [round(e, 4) for e in eq[::step]] + ([round(eq[-1], 4)] if eq and (len(eq) - 1) % step else [])
             if not m["n"]:
                 continue
             if s["stage"] == "promoted":

@@ -104,3 +104,18 @@ You need Python 3.10+ and, for debates, Claude Code installed and logged in (`np
 - Orders go to the paper account only when `TRADE_ENABLED=true` is set in the environment.
 - Try it with no keys first: `python3 -m lab.run --source synthetic --forever --max-runs 2`.
 - Do not run the local copy and the GitHub Actions copy at the same time; they would keep separate states.
+
+## Dashboard: watch the agents talk
+
+    python -m lab.run --claude-cli --forever --dashboard
+
+opens http://127.0.0.1:8765 in your browser (only visible on your own computer). It refreshes every 3 seconds and shows:
+
+- **The desk, talking:** every agent's messages as a chat, with filters for the debaters (Quant, Trader, Skeptic, Risk Manager,
+  Portfolio Manager, Coach) and the pipeline agents (Hunter, Evolver, Backtester, Critic, Risk Officer, Forward Tester, Archivist).
+- **Strategies:** who proposed each one, its generation, training / holdout / fresh Sharpe, fresh-bar return, win rate and trade
+  count, and stage. Click one for its equity curve and its own journal.
+- The promoted book, the desk's agenda, lessons and playbooks, and results by family and by who proposed the idea.
+
+To view an existing state without running the lab: `python -m lab.serve`. The dashboard reads `state/state.json`, which is
+saved after every research loop, so messages appear in batches rather than word by word.
