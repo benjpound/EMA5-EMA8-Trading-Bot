@@ -1,12 +1,20 @@
 {
-  "symbols": ["SPY", "QQQ", "IWM", "TLT", "GLD", "XLE"],
+  "symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "TLT",
+    "GLD",
+    "XLE"
+  ],
   "history_start": "2016-01-01",
   "fee_bps": 5,
   "fwd_bars": 40,
-  "research_batch": 250,
+  "research_batch": 150,
   "sleeve_pct": 0.05,
   "per_symbol_cap_pct": 0.25,
   "gross_cap_pct": 1.0,
   "claude_model": "claude-sonnet-5-5",
-  "claude_every_days": 3
+  "session_minutes": 20,
+  "debate_rounds": 2
 }
