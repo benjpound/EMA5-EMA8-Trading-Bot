@@ -7,6 +7,7 @@ cannot run arbitrary code or bypass the Backtester, Critic, Risk Officer and for
 """
 import json
 import math
+from concurrent.futures import ThreadPoolExecutor
 import os
 import time
 
@@ -130,9 +131,19 @@ def propose_debate(lab, chat, rounds=1):
             break
         listing = "\n".join(_idea_line(i, ideas[i]) for i in alive)
         notes = {}
+        ask_text = (f"[TASK:critique]\n{ev}\n\nIdeas under debate:\n{listing}\n\nCritique each idea from your role. Return a JSON array, one object per idea: "
+                    '{"i":index,"verdict":"keep"|"revise"|"kill","comment":string (at most 200 chars, specific),"fix":string (optional, what you would change)}.')
+        # the three critics read the same ideas, so they answer at the same time
+        with ThreadPoolExecutor(3) as ex:
+            futs = {who: ex.submit(_ask, lab, chat, who, ask_text, list) for who in ("trader", "skeptic", "riskmgr")}
+            results = {}
+            for who, f in futs.items():
+                try:
+                    results[who] = f.result() or []
+                except LimitReached:
+                    raise
         for who in ("trader", "skeptic", "riskmgr"):
-            crit = _ask(lab, chat, who, f"[TASK:critique]\n{ev}\n\nIdeas under debate:\n{listing}\n\nCritique each idea from your role. Return a JSON array, one object per idea: "
-                        '{"i":index,"verdict":"keep"|"revise"|"kill","comment":string (at most 200 chars, specific),"fix":string (optional, what you would change)}.', list) or []
+            crit = results.get(who, [])
             for c in crit:
                 try:
                     i = int(c["i"])
@@ -193,9 +204,13 @@ def reflect(lab, chat):
     outcomes = "\n".join("- " + x["text"] for x in S["lessons"][-min(n - seen, 12):])
     ev = evidence(lab)
     notes = {}
+    q = (f"[TASK:reflect]\n{ev}\n\nNew outcomes since you last met:\n{outcomes}\n\nFrom your role: what did you get right or wrong, and what will you do differently? "
+         'Return a JSON object {"reflection":string (at most 300 chars)}.')
+    with ThreadPoolExecutor(4) as ex:
+        futs = {who: ex.submit(_ask, lab, chat, who, q, dict) for who in ("quant", "trader", "skeptic", "riskmgr")}
+        outs = {who: f.result() for who, f in futs.items()}
     for who in ("quant", "trader", "skeptic", "riskmgr"):
-        out = _ask(lab, chat, who, f"[TASK:reflect]\n{ev}\n\nNew outcomes since you last met:\n{outcomes}\n\nFrom your role: what did you get right or wrong, and what will you do differently? "
-                   'Return a JSON object {"reflection":string (at most 300 chars)}.', dict)
+        out = outs[who]
         if out and out.get("reflection"):
             notes[who] = str(out["reflection"])[:300]
             lab.log(who, "Reflection: " + notes[who], "lesson")

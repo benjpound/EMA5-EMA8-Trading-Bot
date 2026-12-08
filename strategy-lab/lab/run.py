@@ -52,6 +52,7 @@ def main():
     ap.add_argument("--replay-step", type=int, default=5, help="history mode: new bars revealed after each research loop")
     ap.add_argument("--state", default=STATE)
     ap.add_argument("--claude-cli", action="store_true", help="debate through the locally installed, logged-in Claude Code CLI (no token needed)")
+    ap.add_argument("--fast", action="store_true", help="use the smaller, quicker Claude model (haiku) for the debates")
     ap.add_argument("--forever", action="store_true", help="keep running: one session, sleep, repeat. Ctrl+C or a PAUSE file stops it")
     ap.add_argument("--sleep-minutes", type=float, default=30, help="pause between sessions with --forever")
     ap.add_argument("--dashboard", action="store_true", help="open the live dashboard in your browser (http://127.0.0.1:8765)")
@@ -125,7 +126,7 @@ def run_once(a):
         key, token = os.environ.get("ANTHROPIC_API_KEY"), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
         if token or a.claude_cli or os.environ.get("USE_CLAUDE_CLI") == "1":  # prefer the subscription: no billed API usage
             try:
-                chat, via = llm.make_cli_chat(cfg.get("claude_cli_model", "sonnet")), "Claude subscription"
+                chat, via = llm.make_cli_chat("haiku" if a.fast else cfg.get("claude_cli_model", "sonnet")), "Claude subscription"
             except FileNotFoundError as e:
                 sys.exit(f"stopping: {e}\nTo find it, run in PowerShell:  Get-Command claude   (or: where.exe claude)\n"
                          "then set it for this window, e.g.:  $env:CLAUDE_CLI = 'C:\\path\\to\\claude.exe'  and start again.")
