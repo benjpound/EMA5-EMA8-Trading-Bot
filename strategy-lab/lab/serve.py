@@ -29,6 +29,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/vendor/three.module.min.js":
             with open(os.path.join(ROOT, "dashboard", "vendor", "three.module.min.js"), "rb") as f:
                 return self._send(200, f.read(), "text/javascript; charset=utf-8")
+        if path in ("/api/spec", "/api/test"):
+            import json
+            import urllib.parse
+            from . import core
+            try:
+                if path == "/api/spec":
+                    body = {"fams": core.FAMS, "fname": core.FNAME, "spec": core.SPEC}
+                else:
+                    from . import tester
+                    q = json.loads(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("q", ["{}"])[0])
+                    body = tester.evaluate(q)
+                return self._send(200, json.dumps(body).encode(), "application/json")
+            except SystemExit as e:
+                return self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+            except Exception as e:
+                return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode(), "application/json")
         if path == "/api/state":
             try:
                 with open(self.state_path, "rb") as f:

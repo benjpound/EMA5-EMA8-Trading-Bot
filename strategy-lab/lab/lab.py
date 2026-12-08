@@ -43,7 +43,10 @@ class Lab:
         self.rng = random.Random(seed)
         self.today = self.dates[-1]
         self.by_id = {s["id"]: s for s in state["strategies"]}
-        self.news = data.get("news")  # {symbol: z-series aligned to dates} or None
+        self.news = data.get("news")
+        for f in FAMS:  # states created before a family existed
+            state["fam"].setdefault(f, {"tried": 0, "is_pass": 0, "crit": 0, "prom": 0, "ret": 0, "is_sum": 0.0, "fwd_sum": 0.0, "fwd_n": 0})
+        self._regime = {}  # {symbol: z-series aligned to dates} or None
         self._rc = {}  # cached return series of active strategies for the portfolio check (one Lab per bar set)
         self.lock = threading.RLock()
         self.save = None  # set by the runner: a function that writes the state file, so the UI sees work live
@@ -77,7 +80,15 @@ class Lab:
 
     def ev(self, g, start, end, fee=None):
         nw = self.news.get(self.symbols[g["sym"]]) if (self.news and g.get("nf")) else None
-        return core.run(g, self.c[g["sym"]], start, end, self.fee if fee is None else fee, news=nw)
+        rg = self.regime(g["sym"]) if g["fam"] == "reg" else None
+        return core.run(g, self.c[g["sym"]], start, end, self.fee if fee is None else fee, news=nw, regime=rg)
+
+    def regime(self, k):
+        """Storm probability for symbol k: Markov model fitted on the training bars only, filtered forward."""
+        if k not in self._regime:
+            from . import regime as regmod
+            self._regime[k] = regmod.storm_prob(self.c[k], self.train_end, key=self.symbols[k])
+        return self._regime[k]
 
     def hurdle(self):
         # Gate to reach the Critic. Deliberately modest: luck at the training stage is handled by the holdout,

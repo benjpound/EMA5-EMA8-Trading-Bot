@@ -60,3 +60,22 @@ class N(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class R(unittest.TestCase):
+    def test_regime_probability_is_causal(self):
+        try:
+            import statsmodels  # noqa: F401
+        except ImportError:
+            self.skipTest("statsmodels not installed")
+        from lab import regime
+        d = data.synthetic(["A"], 1200, 9)
+        c = d["closes"]["A"]
+        full = regime.storm_prob(c, 700, key="t")
+        part = regime.storm_prob(c[:1000], 700, key="t")
+        for a, b in zip(full[:1000], part):
+            self.assertAlmostEqual(a, b, places=9)  # later prices never change an earlier reading
+        g = core.fix({"fam": "reg", "p": {"lo": 0.3, "hi": 0.7, "dip": 10, "sm": 1}, "sl": 8, "tp": 0, "short": True, "sym": 0}, random.Random(0))
+        self.assertFalse(g["short"])
+        r = core.run(g, c, 300, 1200, 0.0005, regime=full)
+        self.assertGreater(r["tr"]["n"], 0)
