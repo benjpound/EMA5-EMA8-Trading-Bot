@@ -47,10 +47,20 @@ def main():
     ap.add_argument("--claude-cli", action="store_true", help="debate through the locally installed, logged-in Claude Code CLI (no token needed)")
     ap.add_argument("--forever", action="store_true", help="keep running: one session, sleep, repeat. Ctrl+C or a PAUSE file stops it")
     ap.add_argument("--sleep-minutes", type=float, default=30, help="pause between sessions with --forever")
+    ap.add_argument("--dashboard", action="store_true", help="open the live dashboard in your browser (http://127.0.0.1:8765)")
+    ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--max-runs", type=int, default=0, help="stop after this many sessions (0 = no limit)")
     a = ap.parse_args()
+    if a.dashboard:
+        from . import serve
+        serve.start(a.port, True, state_path=a.state)
     if not a.forever:
-        return run_once(a)
+        run_once(a)
+        if a.dashboard:
+            print("Run finished. Dashboard stays up; press Ctrl+C to quit.")
+            while True:
+                time.sleep(3600)
+        return
     n = 0
     while not os.path.exists(os.path.join(ROOT, "PAUSE")):
         n += 1

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategy Lab dashboard</title>
+<style>
+:root{--bg:#07070d;--panel:#0e0e18;--panel2:#13131f;--line:#25253a;--tx:#e8e8f2;--mut:#8a8aa6;--gr:#34d399;--rd:#f87171;--am:#fbbf24;--cy:#22d3ee}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{padding:14px;max-width:1500px;margin:0 auto}
+h1{font-size:18px;margin:0}h2{font-size:12px;margin:0 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:1.2px;font-weight:600}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.chip{font-size:11px;padding:2px 9px;border:1px solid var(--line);border-radius:99px;color:var(--mut)}
+.chip.live{color:var(--gr);border-color:var(--gr)}.chip.stale{color:var(--am);border-color:var(--am)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.kpi b{display:block;font-size:20px;font-weight:600}.kpi>span{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.8px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px;margin-bottom:12px}
+@media(max-width:1000px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+button{background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}
+button.on{background:#2a2250;border-color:#a78bfa}
+.feed{max-height:560px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+.msg{display:flex;gap:8px;align-items:flex-start}
+.av{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#0a0a14}
+.bub{background:var(--panel2);border:1px solid var(--line);border-radius:4px 12px 12px 12px;padding:6px 10px;min-width:0;overflow-wrap:anywhere}
+.bub small{display:block;color:var(--mut);font-size:11px}
+.bub.ok{border-color:#1f5a46}.bub.bad{border-color:#5a2a2a}.bub.lesson{border-color:#6b5a1f}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:5px 6px;text-align:right;border-bottom:1px solid #1b1b2b;white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+th{color:var(--mut);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.6px}
+tr.row{cursor:pointer}tr.row:hover{background:#171727}tr.sel{background:#1d1a3a}
+.pill{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11px;border:1px solid}
+.p-queued,.p-tested{color:var(--mut);border-color:var(--line)}.p-challenged{color:#f472b6;border-color:#f472b6}
+.p-forward{color:var(--cy);border-color:var(--cy)}.p-promoted{color:var(--gr);border-color:var(--gr)}
+.p-retired{color:var(--am);border-color:var(--am)}.p-rejected{color:var(--rd);border-color:#5a2a2a}
+.pos{color:var(--gr)}.neg{color:var(--rd)}.dim{color:var(--mut)}
+.scroll{max-height:330px;overflow:auto}
+canvas{display:block;width:100%}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;font-size:12px}.tags span{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 7px}
+.j div{padding:3px 0;border-bottom:1px solid #1a1a29;font-size:12px}
+ul{margin:4px 0 10px 18px;padding:0;font-size:12.5px}
+.empty{color:var(--mut);padding:24px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>Strategy Lab <span class="chip">PAPER ONLY</span></h1>
+  <div><span class="chip" id="conn">connecting…</span> <span class="chip" id="upd"></span></div>
+</header>
+<div id="root"><div class="empty">Waiting for the lab's first state file. Start the lab with <code>python -m lab.run --forever --dashboard</code>.</div></div>
+<script>
+const AG={hunter:['Hunter','#22d3ee'],evolver:['Evolver','#a78bfa'],researcher:['Researcher','#fb923c'],backtester:['Backtester','#60a5fa'],critic:['Critic','#f472b6'],risk:['Risk Officer','#fbbf24'],forward:['Forward Tester','#34d399'],brain:['Archivist','#e5e7eb'],quant:['Quant Researcher','#fb923c'],trader:['Trader','#38bdf8'],skeptic:['Skeptic','#f87171'],riskmgr:['Risk Manager','#facc15'],chair:['Portfolio Manager','#c4b5fd'],coach:['Coach','#86efac']};
+const DEBATERS=['quant','trader','skeptic','riskmgr','chair','coach'];
+const FNAME={sma:'SMA cross',rsi:'RSI reversion',don:'Donchian breakout',boll:'Bollinger reversion',mom:'Momentum'};
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f2=x=>Number.isFinite(x)?x.toFixed(2):'-',pc=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'-',cl=v=>v>0?'pos':v<0?'neg':'dim';
+let S=null,feedFilter='all',stFilter='promoted',sel=null,lastOk=0;
+function label(s,sy){const p=s.p;const b={sma:`SMA ${p.fast}/${p.slow}`,rsi:`RSI ${p.n} ${p.lo}/${p.hi}`,don:`Donchian ${p.n}`,boll:`Bollinger ${p.n} ${p.k}σ`,mom:`Momentum ${p.n} >${p.th}%`}[s.fam];return `${b} · ${sy[s.sym]}`}
+function feedItems(){
+ const L=[];for(const a in S.logs)for(const l of S.logs[a])L.push({...l,a});
+ L.sort((x,y)=>(x.t||0)-(y.t||0));return L;
+}
+function render(){
+ const sy=S.meta.symbols,st=S.strategies,cnt=k=>st.filter(s=>s.stage===k).length;
+ const book=S.book||[],bk=book.length?book[book.length-1][1]-1:0;
+ const dec=S.decay&&S.decay.length?S.decay.reduce((a,b)=>a+b,0)/S.decay.length:null;
+ const kp=[['Last bar',S.meta.last_date],['Backtests',S.trials.toLocaleString()],['Promoted now',cnt('promoted')],['In forward test',cnt('forward')],['Retired ever',Object.values(S.fam).reduce((a,x)=>a+x.ret,0)],['Promoted book',`<span class="${cl(bk)}">${pc(bk)}</span>`],['Backtest overstatement',dec===null?'-':f2(dec)+' Sharpe']];
+ const pb=S.playbooks||{};
+ const html=`
+ <div class="kpis">${kp.map(([a,b])=>`<div class="kpi"><span>${a}</span><b>${b}</b></div>`).join('')}</div>
+ <div class="grid">
+  <div class="card"><h2>The desk, talking</h2>
+   <div class="tabs" id="ft">${['all',...DEBATERS,'hunter','evolver','researcher','backtester','critic','risk','forward','brain'].map(a=>`<button data-f="${a}" class="${feedFilter===a?'on':''}">${a==='all'?'Everyone':AG[a][0]}</button>`).join('')}</div>
+   <div class="feed" id="feed"></div></div>
+  <div class="card"><h2>Strategies: who proposed them, and how they are doing</h2>
+   <div class="tabs" id="stf">${['promoted','forward','retired','rejected','all'].map(k=>`<button data-s="${k}" class="${stFilter===k?'on':''}">${k} (${k==='all'?st.length:cnt(k)})</button>`).join('')}</div>
+   <div class="scroll"><table id="stt"></table></div>
+   <div id="det" style="margin-top:10px"></div></div>
+ </div>
+ <div class="grid">
+  <div class="card"><h2>Promoted book (equal weight, simulated)</h2><canvas id="bookc" style="height:170px"></canvas></div>
+  <div class="card"><h2>Desk agenda, lessons and playbooks</h2><div class="scroll" style="max-height:260px">
+   <div><b>Agenda:</b> ${esc(S.agenda||'(none yet)')}</div>
+   ${Object.keys(pb).map(w=>`<div style="margin-top:6px"><b style="color:${(AG[w]||['','#fff'])[1]}">${(AG[w]||[w])[0]} playbook</b><ul>${pb[w].map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}
+   <div style="margin-top:6px"><b>Latest lessons</b><ul>${(S.lessons||[]).slice(-8).reverse().map(x=>`<li>${esc(x.d)}: ${esc(x.text)}</li>`).join('')||'<li>none yet</li>'}</ul></div></div></div>
+ </div>
+ <div class="grid">
+  <div class="card"><h2>Results by family</h2><table><tr><th>Family</th><th>Tried</th><th>Train ✓</th><th>Critic ✓</th><th>Promoted</th><th>Retired</th></tr>${Object.entries(S.fam).map(([f,x])=>`<tr><td>${FNAME[f]}</td><td>${x.tried}</td><td>${x.is_pass}</td><td>${x.crit}</td><td>${x.prom}</td><td>${x.ret}</td></tr>`).join('')}</table></div>
+  <div class="card"><h2>Results by who proposed it</h2><table><tr><th>Source</th><th>Tried</th><th>Train ✓</th><th>Critic ✓</th><th>Forward</th><th>Promoted</th><th>Retired</th></tr>${Object.entries(S.src||{}).map(([k,x])=>`<tr><td>${esc(k)}</td><td>${x.tried}</td><td>${x.is_pass}</td><td>${x.crit}</td><td>${x.fwd}</td><td>${x.prom}</td><td>${x.ret}</td></tr>`).join('')}</table>
+   <h2 style="margin-top:12px">Top rejection reasons</h2>${Object.entries(S.reasons||{}).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,v])=>`<div class="dim">${esc(k)}: ${v}</div>`).join('')}</div>
+ </div>`;
+ const root=document.getElementById('root');
+ // keep scroll positions while re-rendering
+ const fs=root.querySelector('#feed'),ts=root.querySelector('.scroll'),atBottom=fs?fs.scrollHeight-fs.scrollTop-fs.clientHeight<40:true,tsTop=ts?ts.scrollTop:0;
+ root.innerHTML=html;
+ const feed=document.getElementById('feed');
+ const items=feedItems().filter(l=>feedFilter==='all'||l.a===feedFilter).slice(-120);
+ feed.innerHTML=items.map(l=>{const [n,c]=AG[l.a]||[l.a,'#999'];const when=l.t?new Date(l.t*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';
+  return `<div class="msg"><div class="av" style="background:${c}">${esc(n.split(' ').map(w=>w[0]).join('').slice(0,2))}</div><div class="bub ${l.kind||''}"><small style="color:${c}">${esc(n)} · bar ${esc(l.d)} ${when}</small>${esc(l.text)}</div></div>`}).join('')||'<div class="empty">Nothing yet.</div>';
+ if(atBottom)feed.scrollTop=feed.scrollHeight;
+ const t=document.querySelector('.scroll');if(t)t.scrollTop=tsTop;
+ renderTable();drawBook();
+ document.getElementById('ft').onclick=e=>{const b=e.target.closest('[data-f]');if(b){feedFilter=b.dataset.f;render()}};
+ document.getElementById('stf').onclick=e=>{const b=e.target.closest('[data-s]');if(b){stFilter=b.dataset.s;render()}};
+}
+function renderTable(){
+ const sy=S.meta.symbols;let L=S.strategies.filter(s=>stFilter==='all'||s.stage===stFilter).slice().reverse().slice(0,80);
+ const t=document.getElementById('stt');
+ t.innerHTML='<tr><th>ID</th><th>Strategy</th><th>By</th><th>Gen</th><th>Train</th><th>Holdout</th><th>Fresh Sharpe</th><th>Fresh bars</th><th>Return</th><th>Win %</th><th>Trades</th><th>Stage</th></tr>'+(L.map(s=>{const f=s.fwd&&s.fwd.n?s.fwd:null;return `<tr class="row ${sel===s.id?'sel':''}" data-id="${s.id}"><td>${s.id}</td><td>${esc(label(s,sy))}</td><td>${esc(s.src)}</td><td>${s.gen}</td><td class="${cl(s.is&&s.is.sharpe)}">${s.is?f2(s.is.sharpe):'-'}</td><td class="${cl(s.oos&&s.oos.sharpe)}">${s.oos?f2(s.oos.sharpe):'-'}</td><td class="${cl(f&&f.sharpe)}">${f?f2(f.sharpe):'-'}</td><td>${f?f.n:'-'}</td><td class="${cl(f&&f.ret)}">${f?pc(f.ret):'-'}</td><td>${f?pc(f.win):'-'}</td><td>${f?f.trades:'-'}</td><td><span class="pill p-${s.stage}">${s.stage==='rejected'?'rejected: '+esc(s.by||''):s.stage}</span></td></tr>`}).join('')||'<tr><td colspan="12" class="empty">Nothing in this group yet.</td></tr>');
+ t.onclick=e=>{const r=e.target.closest('[data-id]');if(r){sel=r.dataset.id;render()}};
+ const s=S.strategies.find(x=>x.id===sel),d=document.getElementById('det');
+ if(!s){d.innerHTML='<div class="dim">Click a strategy to see its win/loss record, equity curve and journal.</div>';return}
+ const f=s.fwd&&s.fwd.n?s.fwd:null,m=(n,x)=>x?`<span>${n}: Sharpe <b class="${cl(x.sharpe)}">${f2(x.sharpe)}</b> · return ${pc(x.ret)} · DD ${pc(x.dd)} · ${x.trades} trades · win ${pc(x.win)}</span>`:'';
+ d.innerHTML=`<h2>${s.id} · ${esc(label(s,S.meta.symbols))}</h2><canvas id="cv" style="height:130px"></canvas><div class="tags"><span>${FNAME[s.fam]}</span><span>${Object.entries(s.p).map(([k,v])=>k+'='+v).join(' ')}</span><span>SL ${s.sl}%${s.tp?' · TP '+s.tp+'%':''}</span><span>${s.short?'long/short':'long only'}</span><span>by ${esc(s.src)}${s.parent?' from '+esc(s.parent):''}</span>${m('Train',s.is)}${m('Holdout',s.oos)}${m('Fresh',f)}</div><div class="j">${(s.journal||[]).map(j=>`<div><span class="dim">${esc(j.d)}</span> ${esc(j.text)}</div>`).join('')}</div>`;
+ line(document.getElementById('cv'),s.curve||[],'#34d399','No fresh-bar curve yet: strategies get one once they enter the forward test.');
+}
+function line(c,v,col,empty){
+ const dpr=devicePixelRatio||1,w=c.clientWidth||400,h=parseInt(c.style.height)||130;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);
+ if(v.length<2){x.fillStyle='#8a8aa6';x.font='12px system-ui';x.fillText(empty,8,20);return}
+ let lo=Math.min(...v,1),hi=Math.max(...v,1);if(hi-lo<1e-6){hi+=.01;lo-=.01}const X=i=>6+(w-12)*i/(v.length-1),Y=y=>h-6-(h-12)*(y-lo)/(hi-lo);
+ x.strokeStyle='#2a2a44';x.beginPath();x.moveTo(6,Y(1));x.lineTo(w-6,Y(1));x.stroke();x.strokeStyle=col;x.lineWidth=1.6;x.beginPath();v.forEach((y,i)=>x[i?'lineTo':'moveTo'](X(i),Y(y)));x.stroke();
+}
+function drawBook(){const v=(S.book||[]).map(b=>b[1]);const c=document.getElementById('bookc');if(c)line(c,v,'#34d399','The book starts when the first strategy is promoted.')}
+async function poll(){
+ try{const r=await fetch('/api/state?'+Date.now());if(!r.ok)throw 0;const j=await r.json();const same=S&&S.trials===j.trials&&(S.logs.chair||[]).length===(j.logs.chair||[]).length&&JSON.stringify(S.meta)===JSON.stringify(j.meta)&&(S.book||[]).length===(j.book||[]).length;S=j;lastOk=Date.now();if(!same||!document.querySelector('.kpis'))render()}catch(e){}
+ const age=(Date.now()-lastOk)/1000,ls=S&&S.logs?Math.max(0,...Object.values(S.logs).flat().map(l=>l.t||0)):0,ago=ls?Math.round(Date.now()/1000-ls):null;
+ const c=document.getElementById('conn');c.textContent=lastOk&&age<15?'connected':'no connection';c.className='chip '+(lastOk&&age<15?'live':'stale');
+ document.getElementById('upd').textContent=ago===null?'':'last activity '+(ago<90?ago+'s':Math.round(ago/60)+' min')+' ago';
+}
+poll();setInterval(poll,3000);
+</script>
+</body>
+</html>
