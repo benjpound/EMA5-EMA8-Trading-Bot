@@ -357,7 +357,10 @@ class Lab:
     def forward_update(self):
         """Advance every forward/promoted strategy over the real bars that arrived since it entered."""
         n = len(self.dates)
-        book_sum, cnt = 0.0, 0
+        # the promoted book records one entry per NEW bar, so runs that skip bars (a weekend, or a replay stepping 10 bars) lose nothing
+        last_i = self.idx.get(self.S["book"][-1][0], n - 2) if self.S["book"] else n - 2
+        k = n - 1 - last_i
+        sums, cnts = [0.0] * max(k, 0), [0] * max(k, 0)
         self.activity("forward", f"paper trading {len([x for x in self.S['strategies'] if x['stage'] in ('forward', 'promoted')])} strategies on the bars up to {self.today}")
         for s in self.S["strategies"]:
             if s["stage"] not in ("forward", "promoted"):
@@ -371,8 +374,10 @@ class Lab:
             if not m["n"]:
                 continue
             if s["stage"] == "promoted":
-                book_sum += r["rets"][-1]
-                cnt += 1
+                rr = r["rets"][-k:] if k > 0 else []
+                for j, x in enumerate(rr):
+                    sums[k - len(rr) + j] += x
+                    cnts[k - len(rr) + j] += 1
             if s["stage"] == "forward":
                 if m["n"] >= 10 and m["dd"] > 0.12:
                     self.retire(s, f"drawdown breach {m['dd']:.1%} after {m['n']} fresh bars")
@@ -394,8 +399,10 @@ class Lab:
             elif m["dd"] > 0.2 or (m["n"] >= 150 and m["sharpe"] < 0):
                 self.retire(s, f"decayed live (drawdown {m['dd']:.1%}, Sharpe {m['sharpe']:.2f})")
         last = self.S["book"][-1][1] if self.S["book"] else 1.0
-        self.S["book"].append([self.today, round(last * (1 + (book_sum / cnt if cnt else 0.0)), 5)])
-        del self.S["book"][:-1500]
+        for j in range(max(k, 0)):
+            last *= 1 + (sums[j] / cnts[j] if cnts[j] else 0.0)
+            self.S["book"].append([self.dates[n - k + j], round(last, 5)])
+        del self.S["book"][:-3000]
 
     # ---------- one research cycle ----------
     def research(self, batch):
