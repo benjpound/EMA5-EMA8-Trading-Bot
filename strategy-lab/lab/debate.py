@@ -82,6 +82,10 @@ Current desk agenda: {S.get("agenda") or "(none yet)"}"""
 
 def _ask(lab, chat, agent, user, expect):
     """One persona turn. Returns parsed JSON of the expected type, or None. Logs the turn."""
+    task = user.split("]", 1)[0].replace("[TASK:", "")
+    lab.activity(agent, {"propose": "drafting new strategy ideas", "critique": "reading the ideas and writing a critique", "revise": "answering the critiques",
+                         "rule": "deciding which ideas to back and setting the agenda", "reflect": "reflecting on recent outcomes",
+                         "coach": "turning reflections into playbook rules"}.get(task, "thinking"))
     try:
         reply = chat(system_prompt(lab, agent), user)
     except LimitReached:
@@ -89,6 +93,8 @@ def _ask(lab, chat, agent, user, expect):
     except Exception as e:
         lab.log(agent, f"API error: {type(e).__name__}", "bad")
         return None
+    finally:
+        lab.activity(agent, None)
     out = extract_json(reply)
     if not isinstance(out, expect):
         lab.log(agent, "Reply was not usable JSON; turn skipped.", "bad")

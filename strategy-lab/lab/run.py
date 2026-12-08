@@ -114,6 +114,7 @@ def run_once(a):
         sys.exit(f"state/state.json was made with different data ({S['meta'].get('source')}: {S['meta']['symbols']}). "
                  f"Delete state\\state.json (or pass --state another.json) to start over with {a.source}.")
     lab = labmod.Lab(S, d, cfg, seed=int(time.time()) % 2**31)
+    lab.save = lambda: save_json(a.state, S)
     new_bars = d["dates"][-1] != S["meta"]["last_date"]
     S["runs"] += 1
 
@@ -147,6 +148,7 @@ def run_once(a):
                 S["meta"]["replay_pos"] = pos
                 d = datamod.view(full, pos)
                 lab = labmod.Lab(S, d, cfg, seed=int(time.time() * 1000) % 2**31)
+                lab.save = lambda: save_json(a.state, S)
                 lab.forward_update()
                 S["meta"]["last_date"] = d["dates"][-1]
                 if pos >= len(full["dates"]):

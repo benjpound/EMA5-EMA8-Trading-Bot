@@ -4,6 +4,7 @@ can load it, advance it, and save it.
 """
 import math
 import random
+import threading
 import time
 from . import core
 from .core import FAMS, FNAME, SPEC, label, near
@@ -42,12 +43,32 @@ class Lab:
         self.rng = random.Random(seed)
         self.today = self.dates[-1]
         self.by_id = {s["id"]: s for s in state["strategies"]}
+        self.lock = threading.RLock()
+        self.save = None  # set by the runner: a function that writes the state file, so the UI sees work live
+        self._saved_at = 0.0
 
     # ---------- helpers ----------
     def log(self, agent, text, kind="info"):
-        L = self.S["logs"].setdefault(agent, [])
-        L.append({"d": self.today, "text": text, "kind": kind, "t": round(time.time(), 1)})
-        del L[:-150]
+        with self.lock:
+            L = self.S["logs"].setdefault(agent, [])
+            L.append({"d": self.today, "text": text, "kind": kind, "t": round(time.time(), 1)})
+            del L[:-150]
+        self.maybe_save()
+
+    def activity(self, agent, text):
+        """What this agent is doing right now (text=None when it stops). Shown live in the city."""
+        with self.lock:
+            self.S.setdefault("act", {})[agent] = {"text": text, "t": round(time.time(), 1)}
+        self.maybe_save()
+
+    def maybe_save(self, every=2.0):
+        if self.save and time.time() - self._saved_at > every:
+            self._saved_at = time.time()
+            try:
+                with self.lock:
+                    self.save()
+            except Exception:
+                pass
 
     def lab_label(self, s):
         return label(s, self.symbols)
@@ -201,6 +222,7 @@ class Lab:
     # ---------- evaluators ----------
     def backtest(self, s):
         s["gate"] = 1
+        self.activity("backtester", f"running {s['id']} ({self.lab_label(s)}) on training data")
         f = self.S["fam"][s["fam"]]
         f["tried"] += 1
         self.bump(s, "tried")
@@ -223,6 +245,7 @@ class Lab:
         self.log("backtester", f"{s['id']} passed training: Sharpe {m['sharpe']:.2f}, {m['trades']} trades.", "ok")
 
     def critic(self, s):
+        self.activity("critic", f"trying to break {s['id']} ({self.lab_label(s)}): holdout, walk-forward, Monte Carlo, nudges, costs")
         oos = core.metrics(self.ev(s, self.train_end, self.hold_end))
         s["oos"] = oos
         if oos["trades"] < 4 or oos["ret"] <= 0 or oos["sharpe"] < self.cfg["critic_oos_sharpe"]:
@@ -279,6 +302,7 @@ class Lab:
         self.log("critic", f"{s['id']} survived all three challenges.", "ok")
 
     def risk(self, s):
+        self.activity("risk", f"portfolio check on {s['id']} ({self.lab_label(s)}): crowding and drawdown")
         act = self.active()
         dup = next((a for a in act if near(s, a)), None)
         if dup:
@@ -327,6 +351,7 @@ class Lab:
         """Advance every forward/promoted strategy over the real bars that arrived since it entered."""
         n = len(self.dates)
         book_sum, cnt = 0.0, 0
+        self.activity("forward", f"paper trading {len([x for x in self.S['strategies'] if x['stage'] in ('forward', 'promoted')])} strategies on the bars up to {self.today}")
         for s in self.S["strategies"]:
             if s["stage"] not in ("forward", "promoted"):
                 continue
