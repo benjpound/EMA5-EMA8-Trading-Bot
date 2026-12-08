@@ -44,7 +44,31 @@ def main():
     ap.add_argument("--mode", default="all", choices=["all", "research", "trade"])
     ap.add_argument("--source", default="alpaca", choices=["alpaca", "synthetic"])
     ap.add_argument("--state", default=STATE)
+    ap.add_argument("--claude-cli", action="store_true", help="debate through the locally installed, logged-in Claude Code CLI (no token needed)")
+    ap.add_argument("--forever", action="store_true", help="keep running: one session, sleep, repeat. Ctrl+C or a PAUSE file stops it")
+    ap.add_argument("--sleep-minutes", type=float, default=30, help="pause between sessions with --forever")
+    ap.add_argument("--max-runs", type=int, default=0, help="stop after this many sessions (0 = no limit)")
     a = ap.parse_args()
+    if not a.forever:
+        return run_once(a)
+    n = 0
+    while not os.path.exists(os.path.join(ROOT, "PAUSE")):
+        n += 1
+        print(f"=== session {n} ({datetime.datetime.now().isoformat(timespec='seconds')}) ===", flush=True)
+        try:
+            run_once(a)
+        except SystemExit as e:  # a config problem: no point retrying
+            print("stopping:", e)
+            return
+        except Exception as e:  # network blips etc: log and try again next session
+            print(f"session failed ({type(e).__name__}: {str(e)[:150]}); will retry", flush=True)
+        if a.max_runs and n >= a.max_runs:
+            return
+        time.sleep(a.sleep_minutes * 60)
+    print("PAUSE file present: stopping.")
+
+
+def run_once(a):
     cfg = load_json(os.path.join(ROOT, "config.json"), {})
     if os.path.exists(os.path.join(ROOT, "PAUSE")):
         print("PAUSE file present: doing nothing.")
@@ -65,7 +89,7 @@ def main():
             lab.forward_update()
             S["meta"]["last_date"] = d["dates"][-1]
         key, token = os.environ.get("ANTHROPIC_API_KEY"), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
-        if token:  # prefer the subscription: no billed API usage
+        if token or a.claude_cli or os.environ.get("USE_CLAUDE_CLI") == "1":  # prefer the subscription: no billed API usage
             chat, via = llm.make_cli_chat(cfg.get("claude_cli_model", "sonnet")), "Claude subscription"
         elif key:
             chat, via = llm.make_chat(key, cfg.get("claude_model", "claude-sonnet-5-5")), "Anthropic API key"
