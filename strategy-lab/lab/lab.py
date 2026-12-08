@@ -273,7 +273,7 @@ class Lab:
         # Monte Carlo: shuffle the daily returns (in 5-day blocks) and look at how deep the drawdown can get
         blocks = [rets[i:i + 5] for i in range(0, len(rets), 5)]
         dds = []
-        for _ in range(150):
+        for _ in range(60):
             self.rng.shuffle(blocks)
             e = pk = 1.0
             d = 0.0
