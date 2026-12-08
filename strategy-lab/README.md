@@ -152,3 +152,13 @@ down. The series is causal: a headline only counts from the bar after it was pub
 bars (config.json), and the z-score uses past days only. The lab's Critic gates apply to news strategies exactly as to
 any other. Try it on your own data with `python tools/news_backtest.py --csv your_daily_tone.csv`; without a file it runs
 a synthetic self-test that shows the delay effect (it proves the plumbing, not that news works).
+
+## Regimes, real edges and the strategy tester
+
+- `lab/regime.py`: a two-state Markov-switching model (calm vs stormy volatility). Parameters are fitted on the training
+  years only and the storm probability is the *filtered* one (no future data). New family **Regime switch** (`reg`):
+  long in calm regimes; in storms go to cash, buy RSI(2) dips, or hold only above the 200-day average.
+- `lab/edge.py`: Probabilistic and Deflated Sharpe Ratio and minimum track record length. They answer "is this edge
+  distinguishable from luck after N tries?", which is why most backtested edges (stat-arb included) vanish live.
+- City button **Test a strategy**: pick a preset or set any family and settings, and see training / holdout / 2009-2018
+  results against buy and hold, every gate, and the luck-adjusted verdict.

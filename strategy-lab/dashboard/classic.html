@@ -54,11 +54,11 @@ ul{margin:4px 0 10px 18px;padding:0;font-size:12.5px}
 <script>
 const AG={hunter:['Hunter','#22d3ee'],evolver:['Evolver','#a78bfa'],researcher:['Researcher','#fb923c'],backtester:['Backtester','#60a5fa'],critic:['Critic','#f472b6'],risk:['Risk Officer','#fbbf24'],forward:['Forward Tester','#34d399'],brain:['Archivist','#e5e7eb'],quant:['Quant Researcher','#fb923c'],trader:['Trader','#38bdf8'],skeptic:['Skeptic','#f87171'],riskmgr:['Risk Manager','#facc15'],chair:['Portfolio Manager','#c4b5fd'],coach:['Coach','#86efac']};
 const DEBATERS=['quant','trader','skeptic','riskmgr','chair','coach'];
-const FNAME={sma:'SMA cross',rsi:'RSI reversion',don:'Donchian breakout',boll:'Bollinger reversion',mom:'Momentum'};
+const FNAME={sma:'SMA cross',rsi:'RSI reversion',don:'Donchian breakout',boll:'Bollinger reversion',mom:'Momentum',reg:'Regime switch'};
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=x=>Number.isFinite(x)?x.toFixed(2):'-',pc=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'-',cl=v=>v>0?'pos':v<0?'neg':'dim';
 let S=null,feedFilter='all',stFilter='promoted',sel=null,lastOk=0;
-function label(s,sy){const p=s.p;const b={sma:`SMA ${p.fast}/${p.slow}`,rsi:`RSI ${p.n} ${p.lo}/${p.hi}`,don:`Donchian ${p.n}`,boll:`Bollinger ${p.n} ${p.k}σ`,mom:`Momentum ${p.n} >${p.th}%`}[s.fam];return `${b} · ${sy[s.sym]}`}
+function label(s,sy){const p=s.p;const b={sma:`SMA ${p.fast}/${p.slow}`,rsi:`RSI ${p.n} ${p.lo}/${p.hi}`,don:`Donchian ${p.n}`,boll:`Bollinger ${p.n} ${p.k}σ`,mom:`Momentum ${p.n} >${p.th}%`,reg:`Regime ${p.lo}-${p.hi}`}[s.fam];return `${b} · ${sy[s.sym]}`}
 function feedItems(){
  const L=[];for(const a in S.logs)for(const l of S.logs[a])L.push({...l,a});
  L.sort((x,y)=>(x.t||0)-(y.t||0));return L;

@@ -7,15 +7,18 @@ Conventions (identical to the web demo):
 import math
 from collections import deque
 
-FAMS = ["sma", "rsi", "don", "boll", "mom"]
+FAMS = ["sma", "rsi", "don", "boll", "mom", "reg"]
 FNAME = {"sma": "SMA cross", "rsi": "RSI reversion", "don": "Donchian breakout",
-         "boll": "Bollinger reversion", "mom": "Momentum"}
+         "boll": "Bollinger reversion", "mom": "Momentum", "reg": "Regime switch"}
 SPEC = {
     "sma": {"fast": (3, 40, 1), "slow": (20, 150, 1)},
     "rsi": {"n": (4, 21, 1), "lo": (15, 40, 1), "hi": (60, 85, 1)},
     "don": {"n": (10, 100, 1)},
     "boll": {"n": (10, 60, 1), "k": (1.2, 3, 0.1)},
     "mom": {"n": (5, 80, 1), "th": (0, 6, 0.1)},
+    # regime switch: stormy when the Markov storm probability rises above hi, calm again below lo.
+    # Calm: hold long. Storm: sm=0 cash, sm=1 buy RSI(2) dips below `dip`, sm=2 hold only above the 200-day average.
+    "reg": {"lo": (0.1, 0.5, 0.05), "hi": (0.5, 0.9, 0.05), "dip": (5, 20, 1), "sm": (0, 2, 1)},
 }
 
 
@@ -33,13 +36,15 @@ def fix(g, rng):
     p = g["p"]
     if g["fam"] == "sma" and p["slow"] < p["fast"] + 5:
         p["slow"] = min(150, p["fast"] + 5 + rng.randint(0, 25))
+    if g["fam"] == "reg" and p["hi"] < p["lo"] + 0.1:
+        p["hi"] = min(0.9, p["lo"] + 0.1)
     if g["fam"] == "rsi" and p["hi"] < p["lo"] + 25:
         p["hi"] = p["lo"] + 25 + rng.randint(0, 5)
     for k in p:
         p[k] = snap(p[k], SPEC[g["fam"]][k])
     g["sl"] = round(clamp(g["sl"], 1, 8), 1)
     g["tp"] = 0 if g["tp"] == 0 else round(clamp(g["tp"], 3, 20), 1)
-    g["short"] = bool(g["short"])
+    g["short"] = bool(g["short"]) and g["fam"] != "reg"  # the regime switch is long or cash only
     g["tf"] = 1 if g.get("tf") else 0  # trend filter: long only above the 200-day average, short only below it
     g["vt"] = min((0, 8, 12, 16), key=lambda x: abs(x - float(g.get("vt", 0) or 0)))  # volatility target in % a year (0 = off)
     g["nf"] = max(-1, min(1, int(g.get("nf", 0) or 0)))  # news filter: 0 off, 1 trade only when news tone is up, -1 only when down
@@ -85,7 +90,8 @@ def label(g, symbols):
     p = g["p"]
     base = {"sma": f"SMA {p.get('fast')}/{p.get('slow')}", "rsi": f"RSI {p.get('n')} {p.get('lo')}/{p.get('hi')}",
             "don": f"Donchian {p.get('n')}", "boll": f"Bollinger {p.get('n')} {p.get('k')}σ",
-            "mom": f"Momentum {p.get('n')} >{p.get('th')}%"}[g["fam"]]
+            "mom": f"Momentum {p.get('n')} >{p.get('th')}%",
+            "reg": f"Regime {p.get('lo')}-{p.get('hi')} storm:" + {0: "cash", 1: f"RSI2<{p.get('dip')}", 2: "trend"}.get(p.get("sm"), "?")}[g["fam"]]
     nf = g.get("nf", 0)
     return (f"{base} · {symbols[g['sym']]}" + (" · trend filter" if g.get("tf") else "") + (f" · vol {g['vt']}%" if g.get("vt") else "")
             + (" · news up" if nf == 1 else " · news down" if nf == -1 else ""))
@@ -152,10 +158,37 @@ def roll_extreme(c, n, is_max):
     return out
 
 
-def signals(g, c):
+def signals(g, c, regime=None):
     n, p, sh = len(c), g["p"], (-1 if g["short"] else 0)
     s = [0] * n
     pos = 0
+    if g["fam"] == "reg":
+        if regime is None:
+            return s
+        m200 = sma_(c, 200) if p["sm"] == 2 else None
+        r2 = rsi_(c, 2) if p["sm"] == 1 else None
+        storm = 0
+        for i in range(n):
+            pr = regime[i] if i < len(regime) else 0.0
+            if storm == 0 and pr > p["hi"]:
+                storm, pos = 1, 0
+            elif storm == 1 and pr < p["lo"]:
+                storm = 0
+            if storm == 0:
+                pos = 1
+            elif p["sm"] == 1:
+                v = r2[i]
+                if not math.isnan(v):
+                    if pos == 0 and v < p["dip"]:
+                        pos = 1
+                    elif pos == 1 and v > 70:
+                        pos = 0
+            elif p["sm"] == 2:
+                pos = 1 if (not math.isnan(m200[i]) and c[i] > m200[i]) else 0
+            else:
+                pos = 0
+            s[i] = pos
+        return s
     if g["fam"] == "sma":
         f, l = sma_(c, p["fast"]), sma_(c, p["slow"])
         for i in range(n):
@@ -212,10 +245,10 @@ def signals(g, c):
     return s
 
 
-def run(g, c, start, end, fee, news=None):
+def run(g, c, start, end, fee, news=None, regime=None):
     """Backtest bars [start, end). Returns dict with rets, eqs, trades and 'next' (position for bar `end`)."""
     c = c[:end]
-    sig = signals(g, c)
+    sig = signals(g, c, regime)
     if g.get("tf"):
         m200 = sma_(c, 200)
         for i in range(len(sig)):

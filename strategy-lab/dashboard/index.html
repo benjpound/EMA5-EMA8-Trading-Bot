@@ -80,6 +80,19 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
 #pl canvas{width:100%;height:110px;display:block;margin:4px 0 10px}
 #pl .note{color:var(--mut);font-size:11px;margin:6px 0}
 @media(max-width:1100px){#pl{inset:70px 12px 60px 12px}}
+#tst{position:fixed;inset:70px 380px 60px 290px;background:rgba(10,6,32,.97);border:1px solid var(--line);border-radius:14px;padding:14px 16px;overflow:auto;display:none;backdrop-filter:blur(8px);z-index:7}
+#tst h2{margin:0 0 4px;font-size:16px}#tst .x{float:right;cursor:pointer;color:var(--mut)}
+#tst .form{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:8px 0;font-size:12px;color:var(--mut)}
+#tst input,#tst select{background:#14103a;color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:4px 6px;font:inherit;font-size:12px}
+#tst input[type=number]{width:70px}
+#tst table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+#tst th,#tst td{padding:4px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,.07)}
+#tst th:first-child,#tst td:first-child{text-align:left}#tst th{color:var(--mut);font-size:10px;text-transform:uppercase}
+#tst .ck{display:inline-block;margin:3px 10px 3px 0;font-size:12px}
+#tst .edge{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:12.5px}
+#tst canvas{width:100%;height:150px;display:block;margin:6px 0}
+#tst .note{color:var(--mut);font-size:11px;margin:4px 0}
+@media(max-width:1100px){#tst{inset:70px 12px 60px 12px}}
 #err{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:var(--bg);z-index:9}
 @media(max-width:1100px){#feedbox{display:none}#ticker{right:12px}}
 </style>
@@ -97,6 +110,7 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
   <div class="kpi"><span>Vault P&amp;L</span><b id="k_book">-</b></div>
   <div class="sp"></div>
   <span class="chip" id="conn">connecting...</span><span class="chip" id="upd"></span>
+  <button class="btn" id="tstbtn">Test a strategy</button>
   <button class="btn" id="plbtn">P/L calculator</button>
   <button class="btn" id="teambtn">Team &amp; jobs</button>
   <a class="btn" href="/classic">Tables view</a>
@@ -106,6 +120,7 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
 <div id="detail"></div>
 <div id="team"></div>
 <div id="pl"></div>
+<div id="tst"></div>
 <div id="ticker">Waiting for the lab...</div>
 <div id="err"><div><h2>This view needs WebGL</h2><p>Your browser could not start 3D graphics.</p><a class="btn" href="/classic">Open the tables view instead</a></div></div>
 
@@ -143,10 +158,10 @@ const JOBS={
  coach:['Coach','After outcomes come in, turns the agents reflections into short playbook rules that are fed back into their next prompts.','The Desk']};
 const GROUPS=[['The idea factory',['scout','hunter','evolver','researcher']],['The testing line',['backtester','critic','risk','forward']],['The debate desk (Claude)',['quant','trader','skeptic','riskmgr','chair','coach']],['Memory',['brain']]];
 const DEBATERS=['quant','trader','skeptic','riskmgr','chair','coach'];
-const FNAME={sma:'SMA cross',rsi:'RSI reversion',don:'Donchian breakout',boll:'Bollinger reversion',mom:'Momentum'};
+const FNAME={sma:'SMA cross',rsi:'RSI reversion',don:'Donchian breakout',boll:'Bollinger reversion',mom:'Momentum',reg:'Regime switch'};
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=x=>Number.isFinite(x)?x.toFixed(2):'-',pc=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'-',cl=v=>v>0?'pos':v<0?'neg':'dim';
-function label(s,sy){const p=s.p;const b={sma:`SMA ${p.fast}/${p.slow}`,rsi:`RSI ${p.n} ${p.lo}/${p.hi}`,don:`Donchian ${p.n}`,boll:`Bollinger ${p.n} ${p.k}σ`,mom:`Momentum ${p.n} >${p.th}%`}[s.fam];return `${b} · ${sy[s.sym]}${s.long===false?' short':''}${s.nf===1?' · news up':s.nf===-1?' · news down':''}`}
+function label(s,sy){const p=s.p;const b={sma:`SMA ${p.fast}/${p.slow}`,rsi:`RSI ${p.n} ${p.lo}/${p.hi}`,don:`Donchian ${p.n}`,boll:`Bollinger ${p.n} ${p.k}σ`,mom:`Momentum ${p.n} >${p.th}%`,reg:`Regime ${p.lo}-${p.hi} storm:${['cash','RSI2<'+p.dip,'trend'][p.sm]}`}[s.fam];return `${b} · ${sy[s.sym]}${s.long===false?' short':''}${s.nf===1?' · news up':s.nf===-1?' · news down':''}`}
 
 // ---------- 3D scene ----------
 const canvas=document.getElementById('gl');
@@ -428,6 +443,63 @@ function showPL(){
  const c=document.getElementById('plbook');if(c&&book.length>1)line(c,book.map(b=>b[1]/book[0][1]),'#34d399');
 }
 document.getElementById('plbtn').onclick=()=>{const el=document.getElementById('pl');if(el.style.display==='block')el.style.display='none';else showPL()};
+// ---------- strategy tester ----------
+const PRESETS={
+ regime:['Desk quant: regime switch (Markov) + dip buying in storms',{fam:'reg',p:{lo:0.3,hi:0.7,dip:10,sm:1},sym:0,sl:8,tp:0}],
+ regime_trend:['Regime switch, trend-only in storms',{fam:'reg',p:{lo:0.3,hi:0.7,dip:10,sm:2},sym:0,sl:8,tp:0}],
+ trend:['Trend: SMA 40/150 cross',{fam:'sma',p:{fast:40,slow:150},sym:0,sl:8,tp:0}],
+ dips:['Short-term dips: RSI 4 below 20, trend filter',{fam:'rsi',p:{n:4,lo:20,hi:65},sym:0,sl:8,tp:0,tf:1}],
+ breakout:['Breakout: Donchian 55, vol target 12%',{fam:'don',p:{n:55},sym:1,sl:8,tp:0,vt:12}],
+};
+let SPEC=null,tstQ=Object.assign({},PRESETS.regime[1]);
+const tries=()=>+localStorage.getItem('tsttries')||0;
+async function showTester(){
+ const el=document.getElementById('tst');el.style.display='block';
+ if(!SPEC){el.innerHTML='Loading...';try{SPEC=await (await fetch('/api/spec')).json()}catch(e){el.innerHTML='Could not reach the lab server.';return}}
+ const sp=SPEC.spec[tstQ.fam],syms=['SP500','NASDAQ','WTI'];
+ const labTrials=S?S.trials:0;
+ el.innerHTML=`<span class="x" id="tx2">close ✕</span><h2>Test a strategy</h2>
+ <div class="note">Runs one strategy through every gate on the real 1999-2018 prices and says whether its edge can be told apart from luck. Training 1999-2005, holdout 2005-2008, later years 2009-2018. Costs per side as set.</div>
+ <div class="form">Preset <select id="tp_pre"><option value="">custom</option>${Object.entries(PRESETS).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('')}</select></div>
+ <div class="form">Family <select id="tp_fam">${SPEC.fams.map(f=>`<option value="${f}" ${f===tstQ.fam?'selected':''}>${SPEC.fname[f]}</option>`).join('')}</select>
+ ${Object.entries(sp).map(([k,[a,b,st]])=>`${k} <input type="number" data-k="${k}" min="${a}" max="${b}" step="${st}" value="${(tstQ.p||{})[k]??((a+b)/2)}">`).join(' ')}
+ Market <select id="tp_sym">${syms.map((x,i)=>`<option value="${i}" ${+tstQ.sym===i?'selected':''}>${x}</option>`).join('')}</select></div>
+ <div class="form">Stop % <input type="number" id="tp_sl" min="1" max="8" step="0.5" value="${tstQ.sl??8}"> Take-profit % (0 = none) <input type="number" id="tp_tp" min="0" max="20" step="1" value="${tstQ.tp??0}">
+ <label><input type="checkbox" id="tp_short" ${tstQ.short?'checked':''}> allow shorts</label> <label><input type="checkbox" id="tp_tf" ${tstQ.tf?'checked':''}> trend filter</label>
+ Vol target <select id="tp_vt">${[0,8,12,16].map(v=>`<option value="${v}" ${+(tstQ.vt||0)===v?'selected':''}>${v?v+'% a year':'off'}</option>`).join('')}</select>
+ Cost bps <input type="number" id="tp_fee" min="0" max="50" step="1" value="${tstQ.fee_bps??5}">
+ <button class="btn" id="tp_run">Run test</button></div>
+ <div class="note">Luck adjustment counts your ${tries()} tests here (every setting you try and reject makes a lucky winner more likely). <label><input type="checkbox" id="tp_lab" ${tstQ.labTrials?'checked':''}> also charge the lab's ${labTrials.toLocaleString()} backtests</label> (tick this when the strategy came out of the lab's search).</div>
+ <div id="tp_out"></div>`;
+ document.getElementById('tx2').onclick=()=>el.style.display='none';
+ document.getElementById('tp_pre').onchange=e=>{if(e.target.value){tstQ=Object.assign({},PRESETS[e.target.value][1]);showTester()}};
+ document.getElementById('tp_fam').onchange=e=>{tstQ.fam=e.target.value;tstQ.p={};showTester()};
+ document.getElementById('tp_run').onclick=runTest;
+}
+async function runTest(){
+ const el=document.getElementById('tst');const p={};el.querySelectorAll('input[data-k]').forEach(i=>p[i.dataset.k]=+i.value);
+ Object.assign(tstQ,{fam:document.getElementById('tp_fam').value,p,sym:+document.getElementById('tp_sym').value,sl:+document.getElementById('tp_sl').value,tp:+document.getElementById('tp_tp').value,
+  short:document.getElementById('tp_short').checked,tf:document.getElementById('tp_tf').checked?1:0,vt:+document.getElementById('tp_vt').value,fee_bps:+document.getElementById('tp_fee').value,labTrials:document.getElementById('tp_lab').checked});
+ localStorage.setItem('tsttries',tries()+1);
+ const q=Object.assign({},tstQ,{trials:tries()+(tstQ.labTrials&&S?S.trials:0)});
+ const out=document.getElementById('tp_out');out.innerHTML='<div class="note">Running (the first test loads the history and fits the regime model, about 10 seconds)...</div>';
+ let r;try{const res=await fetch('/api/test?q='+encodeURIComponent(JSON.stringify(q)));r=await res.json();if(r.error)throw new Error(r.error)}catch(e){out.innerHTML='<div class="neg">Test failed: '+esc(e.message)+'</div>';return}
+ const E=r.edge,vc=E.dsr>=0.95?'pos':E.dsr>=0.75?'':'neg';
+ out.innerHTML=`<h3 style="margin:8px 0 2px">${esc(r.label)}</h3><canvas id="tp_cv"></canvas><div class="note"><span style="color:#34d399">━ strategy</span> &nbsp; <span style="color:#9a92cf">━ buy and hold</span> &nbsp; dashed lines: end of training, end of holdout</div>
+ <table><tr><th>Period</th><th>Per year</th><th>Sharpe</th><th>Worst drop</th><th>Trades</th><th>Win %</th><th>Hold: per year</th><th>Hold: Sharpe</th><th>Hold: worst drop</th></tr>
+ ${r.periods.map(x=>`<tr><td>${x.name}</td><td class="${cl(x.s.cagr)}">${pc(x.s.cagr)}</td><td>${f2(x.s.sharpe)}</td><td class="neg">${pc(x.s.dd)}</td><td>${x.s.trades}</td><td>${pc(x.s.win)}</td><td class="dim">${pc(x.bh.cagr)}</td><td class="dim">${f2(x.bh.sharpe)}</td><td class="dim">${pc(x.bh.dd)}</td></tr>`).join('')}</table>
+ <div>${r.checks.map(c=>`<span class="ck"><b class="${c.ok?'pos':'neg'}">${c.ok?'✓':'✗'}</b> ${c.name}: <span class="dim">${esc(c.detail)}</span></span>`).join('')}</div>
+ <div class="edge"><b>Is the edge real?</b> On ${E.bars.toLocaleString()} bars after training: probability the true Sharpe is above zero <b>${pc(E.psr)}</b>.
+ After charging for ${E.trials.toLocaleString()} tries (deflated Sharpe): <b class="${vc}">${pc(E.dsr)}</b> → <b class="${vc}">${E.verdict}</b>.
+ ${E.min_track_bars?`It would need about ${(E.min_track_bars/252).toFixed(1)} years of this performance to be 95% sure it beats zero.`:'Its Sharpe after training is not above zero.'}</div>
+ <div class="note">A strategy has a real statistical edge only when the deflated figure is high. Most simple rules on one index do not get there: what they can do is cut drawdowns. Live trading adds slippage and decay on top, so treat even a pass as a hypothesis for paper trading, not as money.</div>`;
+ const cv=document.getElementById('tp_cv');drawTwo(cv,r.curve.s,r.curve.bh,r.curve.marks);
+}
+function drawTwo(c,a,b,marks){const dpr=devicePixelRatio||1,w=c.clientWidth||500,h=150;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
+ const all=[...a,...b];const lo=Math.log(Math.min(...all)),hi=Math.log(Math.max(...all));const X=(i,n)=>4+(w-8)*i/(n-1),Y=v=>h-6-(h-12)*(Math.log(v)-lo)/(hi-lo||1);
+ x.strokeStyle='#3a2f7a';x.setLineDash([4,4]);for(const m of marks){x.beginPath();x.moveTo(4+(w-8)*m,4);x.lineTo(4+(w-8)*m,h-4);x.stroke()}x.setLineDash([]);
+ for(const [v,col] of [[b,'#9a92cf'],[a,'#34d399']]){x.strokeStyle=col;x.lineWidth=1.6;x.beginPath();v.forEach((y,i)=>x[i?'lineTo':'moveTo'](X(i,v.length),Y(y)));x.stroke()}}
+document.getElementById('tstbtn').onclick=()=>{const el=document.getElementById('tst');if(el.style.display==='block')el.style.display='none';else showTester()};
 function showDetail(refresh){
  const s=S&&S.strategies.find(x=>x.id===sel),d=document.getElementById('detail');if(!s){d.style.display='none';return}
  d.style.display='block';const f=s.fwd&&s.fwd.n?s.fwd:null;

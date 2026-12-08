@@ -171,6 +171,17 @@ def run_once(a):
         if token or a.claude_cli or os.environ.get("USE_CLAUDE_CLI") == "1":  # prefer the subscription: no billed API usage
             try:
                 chat, via = llm.make_cli_chat("haiku" if a.fast else cfg.get("claude_cli_model", "sonnet")), "Claude subscription"
+                if not S["meta"].get("claude_ok"):  # one quick test call, so a login problem shows up here, not as silent debate errors
+                    try:
+                        chat("Answer with JSON only.", 'Return exactly {"ok": true}')
+                        S["meta"]["claude_ok"] = True
+                    except llm.LimitReached:
+                        pass
+                    except Exception as e:
+                        sys.exit(f"stopping: Claude Code was found at {getattr(chat, 'exe', '?')} but a test call failed:\n  {e}\n"
+                                 "Most often it is not logged in. Open PowerShell and run that program once, e.g.:\n"
+                                 f"  & \"{getattr(chat, 'exe', 'claude')}\"\n"
+                                 "log in with your Claude account, type /exit, then start the lab again.")
             except FileNotFoundError as e:
                 sys.exit(f"stopping: {e}\nTo find it, run in PowerShell:  Get-Command claude   (or: where.exe claude)\n"
                          "then set it for this window, e.g.:  $env:CLAUDE_CLI = 'C:\\path\\to\\claude.exe'  and start again.")
