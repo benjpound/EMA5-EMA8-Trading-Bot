@@ -89,3 +89,18 @@ Actions gives private repos 2,000 free minutes a month; the default schedule use
 
 **Honest limit.** More debate does not create an edge that is not in the data. In the historical replay, evolution made the
 search more efficient but did not beat buy and hold. The desk will iterate forever; the forward test decides what survives.
+
+## Run it on your own computer instead of GitHub Actions
+
+You need Python 3.10+ and, for debates, Claude Code installed and logged in (`npm install -g @anthropic-ai/claude-code`, then `claude`).
+
+    git clone https://github.com/benjpound/EMA5-EMA8-Trading-Bot && cd EMA5-EMA8-Trading-Bot/strategy-lab
+    export ALPACA_KEY=...  ALPACA_SECRET=...        # Alpaca PAPER keys (Windows PowerShell: $env:ALPACA_KEY="...")
+    python3 -m lab.run --claude-cli --forever       # debates on your Claude login, repeats until you stop it
+
+- `--claude-cli` uses the `claude` command on your machine with your normal login, so no `setup-token` is needed.
+- `--forever` runs a session, sleeps `--sleep-minutes` (default 30), and repeats. Press Ctrl+C or create a file named `PAUSE` in this folder to stop.
+- State is saved to `state/state.json` after every research loop, so stopping and restarting resumes where it left off. Reports are in `reports/`.
+- Orders go to the paper account only when `TRADE_ENABLED=true` is set in the environment.
+- Try it with no keys first: `python3 -m lab.run --source synthetic --forever --max-runs 2`.
+- Do not run the local copy and the GitHub Actions copy at the same time; they would keep separate states.
