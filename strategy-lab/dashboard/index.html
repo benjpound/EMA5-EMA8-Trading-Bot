@@ -65,6 +65,21 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
 .ac p{margin:3px 0;font-size:12px}.ac .now{color:#cfc8ff;font-size:11.5px;border-left:2px solid var(--line);padding-left:7px;margin-top:4px}
 .ac ul{margin:3px 0 0 16px;padding:0;font-size:11.5px;color:#cfc8ff}
 @media(max-width:1100px){#team{inset:70px 12px 60px 12px}}
+#pl{position:fixed;inset:70px 380px 60px 290px;background:rgba(10,6,32,.96);border:1px solid var(--line);border-radius:14px;padding:14px 16px;overflow:auto;display:none;backdrop-filter:blur(8px);z-index:6}
+#pl h2{margin:0 0 4px;font-size:16px}#pl .x{float:right;cursor:pointer;color:var(--mut)}
+#pl .ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 0 10px;font-size:12px;color:var(--mut)}
+#pl input{background:rgba(255,255,255,.07);color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:4px 8px;width:96px;font:inherit}
+#pl .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px}
+#pl .card{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+#pl .card span{display:block;font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px}#pl .card b{font-size:17px}
+#pl table{width:100%;border-collapse:collapse;font-size:11.5px}
+#pl th,#pl td{padding:4px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,.07);white-space:nowrap}
+#pl th:nth-child(-n+3),#pl td:nth-child(-n+3){text-align:left}
+#pl th{color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.6px;position:sticky;top:-14px;background:#0a0620}
+#pl tr.r{cursor:pointer}#pl tr.r:hover{background:rgba(255,255,255,.06)}#pl tr.tot td{font-weight:700;border-top:1px solid var(--line)}
+#pl canvas{width:100%;height:110px;display:block;margin:4px 0 10px}
+#pl .note{color:var(--mut);font-size:11px;margin:6px 0}
+@media(max-width:1100px){#pl{inset:70px 12px 60px 12px}}
 #err{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:var(--bg);z-index:9}
 @media(max-width:1100px){#feedbox{display:none}#ticker{right:12px}}
 </style>
@@ -82,6 +97,7 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
   <div class="kpi"><span>Vault P&amp;L</span><b id="k_book">-</b></div>
   <div class="sp"></div>
   <span class="chip" id="conn">connecting...</span><span class="chip" id="upd"></span>
+  <button class="btn" id="plbtn">P/L calculator</button>
   <button class="btn" id="teambtn">Team &amp; jobs</button>
   <a class="btn" href="/classic">Tables view</a>
 </div>
@@ -89,6 +105,7 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
 <div id="feedbox"><h3>The agents, talking</h3><div id="tabs"></div><div id="feed"></div></div>
 <div id="detail"></div>
 <div id="team"></div>
+<div id="pl"></div>
 <div id="ticker">Waiting for the lab...</div>
 <div id="err"><div><h2>This view needs WebGL</h2><p>Your browser could not start 3D graphics.</p><a class="btn" href="/classic">Open the tables view instead</a></div></div>
 
@@ -344,6 +361,7 @@ function applyState(){
  renderFeed(L);
  if(sel)showDetail(true);
  if(document.getElementById('team').style.display==='block')showTeam(teamFocus);
+ if(document.getElementById('pl').style.display==='block'&&!document.activeElement.matches('#pl input,#pl select'))showPL();
  first=false;
 }
 function renderFeed(L){
@@ -373,12 +391,49 @@ function showTeam(focus){
  const h=document.getElementById('ac_'+focus);if(h)h.scrollIntoView({block:'center'});
 }
 document.getElementById('teambtn').onclick=()=>{const el=document.getElementById('team');if(el.style.display==='block'){el.style.display='none'}else showTeam()};
+// ---------- P/L calculator ----------
+const money=x=>(x<0?'-':'')+'$'+Math.abs(Math.round(x)).toLocaleString();
+const plSet=Object.assign({cap:10000,sleeve:5,filter:'all'},JSON.parse(localStorage.getItem('plset')||'{}'));
+function curveStats(v){let pk=1,dd=0;for(const e of v){pk=Math.max(pk,e);dd=Math.max(dd,1-e/pk)}return dd}
+function showPL(){
+ const el=document.getElementById('pl');el.style.display='block';
+ if(!S){el.innerHTML='<span class="x" id="px">close ✕</span>Waiting for the lab...';document.getElementById('px').onclick=()=>el.style.display='none';return}
+ const cap=Math.max(1,+plSet.cap||10000),sl=Math.max(0,+plSet.sleeve||5)/100,sy=S.meta.symbols;
+ const book=S.book||[];let bk='';
+ if(book.length>1){const v=book.map(b=>b[1]/book[0][1]);const tot=v[v.length-1]-1;const yrs=Math.max(1/252,book.length/252);const cagr=Math.pow(v[v.length-1],1/yrs)-1;
+  let best=-9,worst=9;for(let i=1;i<v.length;i++){const r=v[i]/v[i-1]-1;best=Math.max(best,r);worst=Math.min(worst,r)}
+  const dd=curveStats(v);
+  bk=`<div class="cards"><div class="card"><span>Book value now</span><b>${money(cap*v[v.length-1])}</b></div><div class="card"><span>Book P/L</span><b class="${cl(tot)}">${money(cap*tot)} (${pc(tot)})</b></div><div class="card"><span>Per year</span><b class="${cl(cagr)}">${pc(cagr)}</b></div><div class="card"><span>Worst drawdown</span><b class="neg">${money(cap*dd)} (${pc(dd)})</b></div><div class="card"><span>Best / worst day</span><b><span class="pos">${money(cap*best)}</span> / <span class="neg">${money(cap*worst)}</span></b></div></div><canvas id="plbook"></canvas>`}
+ else bk='<div class="note">The book starts once the first strategy is promoted.</div>';
+ const stages=plSet.filter==='alive'?['forward','promoted']:plSet.filter==='promoted'?['promoted']:plSet.filter==='retired'?['retired']:['forward','promoted','retired'];
+ const rows=S.strategies.filter(x=>stages.includes(x.stage)&&x.fwd&&x.fwd.n).sort((a,b)=>b.fwd.ret-a.fwd.ret);
+ let tp=0,tdd=0,tt=0;
+ const tr=rows.map(x=>{const f=x.fwd,pl=cap*sl*f.ret,ddm=cap*sl*f.dd,hind=x.is?cap*sl*x.is.ret:0;tp+=pl;tdd+=ddm;tt+=f.trades;
+  return `<tr class="r" data-id="${x.id}"><td>${x.id}</td><td>${esc(label(x,sy))}</td><td>${x.stage}</td><td>${f.n}</td><td class="${cl(f.ret)}">${pc(f.ret)}</td><td class="${cl(pl)}"><b>${money(pl)}</b></td><td class="neg">${money(ddm)}</td><td>${f.trades}</td><td>${pc(f.win)}</td><td>${f2(f.pf)}</td><td>${f2(f.sharpe)}</td><td class="dim ${cl(hind)}">${money(hind)}</td></tr>`}).join('');
+ el.innerHTML=`<span class="x" id="px">close ✕</span><h2>P/L calculator</h2>
+ <div class="note">Retired strategies are included by default, because a list of survivors alone hides the losses that got them retired. What each strategy would have made or lost with real money, on the bars it has traded since approval (fresh bars: no hindsight). Costs of 5 bps a side are included. Simulated, paper only.</div>
+ <div class="ctl">Total capital $<input id="plcap" type="number" min="100" step="1000" value="${cap}"> Sleeve per strategy <input id="plsl" type="number" min="0.5" max="25" step="0.5" value="${plSet.sleeve}" style="width:64px">% of capital
+ Show <select id="plf" style="background:#14103a;color:#ece9ff;border:1px solid #3a2f7a;border-radius:7px;padding:4px"><option value="alive" ${plSet.filter==='alive'?'selected':''}>in test and promoted</option><option value="promoted" ${plSet.filter==='promoted'?'selected':''}>promoted only</option><option value="retired" ${plSet.filter==='retired'?'selected':''}>retired</option><option value="all" ${plSet.filter==='all'?'selected':''}>all with fresh bars</option></select></div>
+ <h3 style="margin:6px 0;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:1px">The promoted book (equal weight, all promoted strategies together)</h3>${bk}
+ <h3 style="margin:10px 0 6px;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:1px">Every strategy</h3>
+ <table><tr><th>ID</th><th>Strategy</th><th>Stage</th><th>Fresh bars</th><th>Return</th><th>P/L</th><th>Worst dip</th><th>Trades</th><th>Win %</th><th>Profit factor</th><th>Sharpe</th><th title="Training-period return, with hindsight. Not evidence.">Backtest P/L (hindsight)</th></tr>${tr||'<tr><td colspan="12" class="dim">No strategy has fresh bars yet.</td></tr>'}
+ <tr class="tot"><td colspan="5">Total of the rows above</td><td class="${cl(tp)}">${money(tp)} (${pc(tp/cap)} of capital)</td><td class="neg">${money(tdd)}</td><td>${tt}</td><td colspan="5"></td></tr></table>
+ <div class="note">Profit factor = money won ÷ money lost. The last column shows what the training years would have paid; treat it as marketing, not evidence. Click a row for its record.</div>`;
+ const sv=()=>localStorage.setItem('plset',JSON.stringify(plSet));
+ document.getElementById('px').onclick=()=>el.style.display='none';
+ document.getElementById('plcap').onchange=e=>{plSet.cap=+e.target.value;sv();showPL()};
+ document.getElementById('plsl').onchange=e=>{plSet.sleeve=+e.target.value;sv();showPL()};
+ document.getElementById('plf').onchange=e=>{plSet.filter=e.target.value;sv();showPL()};
+ el.querySelectorAll('tr.r').forEach(r=>r.onclick=()=>{sel=r.dataset.id;showDetail()});
+ const c=document.getElementById('plbook');if(c&&book.length>1)line(c,book.map(b=>b[1]/book[0][1]),'#34d399');
+}
+document.getElementById('plbtn').onclick=()=>{const el=document.getElementById('pl');if(el.style.display==='block')el.style.display='none';else showPL()};
 function showDetail(refresh){
  const s=S&&S.strategies.find(x=>x.id===sel),d=document.getElementById('detail');if(!s){d.style.display='none';return}
  d.style.display='block';const f=s.fwd&&s.fwd.n?s.fwd:null;
  const m=(n,x)=>x?`<div>${n}: Sharpe <b class="${cl(x.sharpe)}">${f2(x.sharpe)}</b> · return ${pc(x.ret)} · DD ${pc(x.dd)} · ${x.trades} trades · win ${pc(x.win)}</div>`:'';
  d.innerHTML=`<span class="x" id="dx">close ✕</span><h3>${esc(s.id)} · ${esc(label(s,S.meta.symbols))}</h3><div class="tags"><span>${FNAME[s.fam]}</span><span>${esc(s.stage)}</span><span>by ${esc(s.src||'?')}</span><span>gen ${s.gen||1}</span>${s.wf!=null?`<span>walk-fwd ${s.wf}/4</span>`:''}${s.mc_dd!=null?`<span>MC drawdown ${pc(s.mc_dd)}</span>`:''}</div>
-  ${m('Training',s.is)}${m('Holdout',s.oos)}${m('Fresh bars',f)}<canvas id="dcv"></canvas><div id="j">${(s.journal||[]).slice().reverse().map(j=>`<div><span class="dim">${esc(j.d)}</span> ${esc(j.text)}</div>`).join('')}</div>`;
+  ${m('Training',s.is)}${m('Holdout',s.oos)}${m('Fresh bars',f)}${f?(()=>{const cap=+plSet.cap||10000,al=cap*(+plSet.sleeve||5)/100;return `<div style="margin:6px 0;padding:6px 8px;border:1px solid var(--line);border-radius:8px"><b>With ${money(cap)} capital and a ${plSet.sleeve}% sleeve (${money(al)}):</b><br>P/L on fresh bars <b class="${cl(f.ret)}">${money(al*f.ret)}</b> · worst dip <span class="neg">${money(al*f.dd)}</span> · profit factor ${f2(f.pf)}</div>`})():''}<canvas id="dcv"></canvas><div id="j">${(s.journal||[]).slice().reverse().map(j=>`<div><span class="dim">${esc(j.d)}</span> ${esc(j.text)}</div>`).join('')}</div>`;
  line(document.getElementById('dcv'),s.curve||[],'#34d399');
  document.getElementById('dx').onclick=()=>{sel=null;d.style.display='none'};
 }

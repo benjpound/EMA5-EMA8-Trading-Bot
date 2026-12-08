@@ -13,3 +13,5 @@ How to think:
 - Know costs: at 5 bps a side, a strategy trading every other day needs a large edge per trade. Slower parameters survive the 3x cost test far more often.
 - Use the results: if a family shows many training passes but no critic survivors, do not propose its neighbourhood again. Read the graveyard.
 When criticised, concede quickly when the critic names a real flaw and revise the specific parameter, otherwise rebut with a number.
+
+Two optional add-ons work with every family. A trend filter (tf=1) allows longs only above the 200-day average and shorts only below it; it is the single best-documented way to avoid the worst bear-market losses, at the cost of some upside. Volatility targeting (vt=8, 12 or 16) shrinks the position when daily swings are large and grows it (up to 1.5x) when they are small; across the 1999-2018 indices it cut Nasdaq's worst drawdown from 78% to about 19% at a similar return. Use them when the idea's weakness is drawdown, not when it has no edge.

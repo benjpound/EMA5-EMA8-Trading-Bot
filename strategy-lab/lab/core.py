@@ -40,20 +40,23 @@ def fix(g, rng):
     g["sl"] = round(clamp(g["sl"], 1, 8), 1)
     g["tp"] = 0 if g["tp"] == 0 else round(clamp(g["tp"], 3, 20), 1)
     g["short"] = bool(g["short"])
+    g["tf"] = 1 if g.get("tf") else 0  # trend filter: long only above the 200-day average, short only below it
+    g["vt"] = min((0, 8, 12, 16), key=lambda x: abs(x - float(g.get("vt", 0) or 0)))  # volatility target in % a year (0 = off)
     g["nf"] = max(-1, min(1, int(g.get("nf", 0) or 0)))  # news filter: 0 off, 1 trade only when news tone is up, -1 only when down
     return g
 
 
 def genome_of(g):
     return {"fam": g["fam"], "p": dict(g["p"]), "sl": g["sl"], "tp": g["tp"],
-            "short": g["short"], "sym": g["sym"], "nf": g.get("nf", 0)}
+            "short": g["short"], "sym": g["sym"], "nf": g.get("nf", 0), "tf": g.get("tf", 0), "vt": g.get("vt", 0)}
 
 
 def rand_genome(fam, nsym, rng):
     p = {k: snap(lo + rng.random() * (hi - lo), (lo, hi, st)) for k, (lo, hi, st) in SPEC[fam].items()}
     return fix({"fam": fam, "p": p, "sl": 1 + rng.random() * 7,
                 "tp": 0 if rng.random() < 0.4 else 3 + rng.random() * 17,
-                "short": rng.random() < 0.55, "sym": rng.randrange(nsym)}, rng)
+                "short": rng.random() < 0.55, "sym": rng.randrange(nsym),
+                "tf": 1 if rng.random() < 0.4 else 0, "vt": rng.choice([0, 0, 8, 12, 16])}, rng)
 
 
 def mutate(g, k, rng):
@@ -69,7 +72,7 @@ def mutate(g, k, rng):
 
 
 def near(a, b):
-    if a["fam"] != b["fam"] or a["sym"] != b["sym"] or a["short"] != b["short"] or a.get("nf", 0) != b.get("nf", 0):
+    if a["fam"] != b["fam"] or a["sym"] != b["sym"] or a["short"] != b["short"] or a.get("nf", 0) != b.get("nf", 0) or a.get("tf", 0) != b.get("tf", 0) or a.get("vt", 0) != b.get("vt", 0):
         return False
     for k in a["p"]:
         x, y = a["p"][k], b["p"][k]
@@ -84,7 +87,8 @@ def label(g, symbols):
             "don": f"Donchian {p.get('n')}", "boll": f"Bollinger {p.get('n')} {p.get('k')}σ",
             "mom": f"Momentum {p.get('n')} >{p.get('th')}%"}[g["fam"]]
     nf = g.get("nf", 0)
-    return f"{base} · {symbols[g['sym']]}" + (" · news up" if nf == 1 else " · news down" if nf == -1 else "")
+    return (f"{base} · {symbols[g['sym']]}" + (" · trend filter" if g.get("tf") else "") + (f" · vol {g['vt']}%" if g.get("vt") else "")
+            + (" · news up" if nf == 1 else " · news down" if nf == -1 else ""))
 
 
 # ---------- indicators (all O(n)) ----------
@@ -212,6 +216,26 @@ def run(g, c, start, end, fee, news=None):
     """Backtest bars [start, end). Returns dict with rets, eqs, trades and 'next' (position for bar `end`)."""
     c = c[:end]
     sig = signals(g, c)
+    if g.get("tf"):
+        m200 = sma_(c, 200)
+        for i in range(len(sig)):
+            if math.isnan(m200[i]) or (sig[i] > 0 and c[i] <= m200[i]) or (sig[i] < 0 and c[i] >= m200[i]):
+                sig[i] = 0
+    vt = g.get("vt", 0) / 100
+    scale = None
+    if vt:  # size each day so the position's expected volatility is about vt a year (never more than 1.5x), using only past returns
+        scale = [1.0] * len(c)
+        w, s1, s2 = 20, 0.0, 0.0
+        rr = [0.0] + [c[i] / c[i - 1] - 1 for i in range(1, len(c))]
+        for i in range(len(c)):
+            s1 += rr[i]
+            s2 += rr[i] * rr[i]
+            if i >= w:
+                s1 -= rr[i - w]
+                s2 -= rr[i - w] * rr[i - w]
+            if i >= w - 1:
+                var = max(s2 / w - (s1 / w) ** 2, 0.0)
+                scale[i] = min(1.5, vt / (math.sqrt(var) * math.sqrt(252))) if var > 1e-12 else 1.0
     nf = g.get("nf", 0)
     if nf and news is not None:  # news filter: flat unless the (already lagged) tone z-score agrees
         for i in range(len(sig)):
@@ -220,6 +244,7 @@ def run(g, c, start, end, fee, news=None):
                 sig[i] = 0
     sl, tp = g["sl"] / 100, g["tp"] / 100
     pos = blocked = 0
+    pp = 0.0  # previous position including the volatility scale
     entry = 0.0
     eq = trade_eq = 1.0
     rets, eqs = [], []
@@ -247,7 +272,9 @@ def run(g, c, start, end, fee, news=None):
                 close_trade()
             if t != 0:
                 entry = c[i - 1]
-        r = t * (c[i] / c[i - 1] - 1) - fee * abs(t - pos)
+        ts = t * (scale[i - 1] if scale else 1.0)
+        r = ts * (c[i] / c[i - 1] - 1) - fee * abs(ts - pp)
+        pp = ts
         pos = t
         eq *= 1 + r
         if pos != 0:
@@ -265,7 +292,8 @@ def run(g, c, start, end, fee, news=None):
         nxt = 0 if nxt == blocked else nxt
     if pos != 0:
         close_trade()
-    return {"rets": rets, "eqs": eqs, "tr": tr, "next": int(nxt)}
+    nxt = nxt * scale[end - 1] if (scale and end >= 1) else nxt
+    return {"rets": rets, "eqs": eqs, "tr": tr, "next": round(nxt, 3) if scale else int(nxt)}
 
 
 def metrics(r):

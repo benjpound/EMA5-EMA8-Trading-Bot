@@ -268,7 +268,7 @@ def write_report(lab, S, cfg):
          f"- Trading: {S['meta'].get('trade_note', 'not run')}", "",
          "## Promoted", "", "| ID | Strategy | Train | Holdout | Fresh | Fresh bars | Next position |", "|---|---|---|---|---|---|---|"]
     for s in prom:
-        L.append(f"| {s['id']} | {lab.lab_label(s)} | {s['is']['sharpe']:.2f} | {s['oos']['sharpe']:.2f} | {s['fwd']['sharpe']:.2f} | {s['fwd']['n']} | {s.get('next', 0):+d} |")
+        L.append(f"| {s['id']} | {lab.lab_label(s)} | {s['is']['sharpe']:.2f} | {s['oos']['sharpe']:.2f} | {s['fwd']['sharpe']:.2f} | {s['fwd']['n']} | {s.get('next', 0):+g} |")
     L += ["", "## In forward test", "", "| ID | Strategy | Train | Holdout | Fresh bars so far | Fresh Sharpe |", "|---|---|---|---|---|---|"]
     for s in fwd:
         f = s.get("fwd") or {"n": 0, "sharpe": 0}
