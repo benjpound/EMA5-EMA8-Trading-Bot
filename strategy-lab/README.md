@@ -44,3 +44,15 @@ does not start with `PA`.
 
 Files: `lab/core.py` (strategies and backtest), `lab/lab.py` (agents), `lab/broker.py` (paper trading),
 `lab/data.py` (prices), `lab/llm.py` (optional Researcher), `lab/run.py` (job entry), `.github/workflows/lab.yml`.
+
+## Historical replay (no API needed)
+
+`tools/historical_run.py` replays the whole lab over S&P 500, Nasdaq and WTI crude daily history (1999-2018, from the
+`arch` package: `pip install arch`), feeding bars one day at a time so the lab only ever sees the past.
+
+    python3 tools/historical_run.py --seed 1 --evolve 1 --out /tmp/run.json    # evolve=0 is the random-only control
+    python3 tools/analyze.py /tmp                                              # summary tables (expects s*_e*.json)
+
+Result of 3 seeds each way (about 36,000 backtests per run): evolution gave about 2x the promotions per backtest, but
+promoted strategies returned about 0.8% a year (Sharpe 0.2) against 10.7% (Sharpe 0.70) for buying and holding the S&P 500,
+and backtests overstated real out-of-sample Sharpe by about 1.15 in both arms.

@@ -9,7 +9,7 @@ from .core import FAMS, FNAME, SPEC, label, near
 
 AGENTS = ["hunter", "evolver", "researcher", "backtester", "critic", "risk", "forward", "brain"]
 DEFAULTS = {"fee_bps": 5, "fwd_bars": 40, "max_forward": 10, "max_promoted": 12, "research_batch": 250,
-            "min_train_trades": 15, "critic_oos_sharpe": 0.25, "stale_graveyard": 300}
+            "min_train_trades": 15, "evolve": True, "gate_sharpe": 0.5, "critic_oos_sharpe": 0.25, "stale_graveyard": 300}
 
 
 def new_state(symbols, dates, cfg):
@@ -22,7 +22,7 @@ def new_state(symbols, dates, cfg):
         "strategies": [], "next_id": 1, "trials": 0,
         "fam": {f: {"tried": 0, "is_pass": 0, "crit": 0, "prom": 0, "ret": 0, "is_sum": 0.0, "fwd_sum": 0.0, "fwd_n": 0} for f in FAMS},
         "reasons": {}, "lessons": [], "graveyard": [], "decay": [], "book": [], "logs": {a: [] for a in AGENTS},
-        "runs": 0,
+        "runs": 0, "elite": [],
     }
 
 
@@ -55,12 +55,26 @@ class Lab:
         return core.run(g, self.c[g["sym"]], start, end, self.fee if fee is None else fee)
 
     def hurdle(self):
-        return min(1.25, 0.5 + 0.2 * math.log(1 + self.S["trials"] / 25))
+        # Gate to reach the Critic. Deliberately modest: luck at the training stage is handled by the holdout,
+        # jitter, cost and forward tests, not by an ever-rising training bar (which stops evolution on real data).
+        return min(0.8, self.cfg["gate_sharpe"] + 0.05 * math.log(1 + self.S["trials"] / 1000))
+
+    def add_elite(self, s):
+        """Keep the 40 best training results (passed or not) as the breeding population."""
+        E = self.S.setdefault("elite", [])
+        g = core.genome_of(s)
+        if any(near(g, e["g"]) for e in E):
+            return
+        E.append({"g": g, "sh": s["is"]["sharpe"], "gen": s["gen"], "id": s["id"]})
+        E.sort(key=lambda e: -e["sh"])
+        del E[40:]
 
     def active(self):
         return [s for s in self.S["strategies"] if s["stage"] in ("forward", "promoted")]
 
     def fam_weights(self):
+        if not self.cfg["evolve"]:
+            return [1 / len(FAMS)] * len(FAMS)
         w = []
         for f in FAMS:
             x = self.S["fam"][f]
@@ -84,6 +98,10 @@ class Lab:
         live = [s for s in S["strategies"] if s["stage"] != "rejected"]
         recent_rej = [s for s in S["strategies"] if s["stage"] == "rejected"][-200:]
         return any(near(g, b) for b in dead + live + recent_rej)
+
+    def bump(self, s, key):
+        d = self.S.setdefault("src", {}).setdefault(s["src"], {"tried": 0, "is_pass": 0, "crit": 0, "fwd": 0, "prom": 0, "ret": 0})
+        d[key] += 1
 
     def journal(self, s, text):
         s["journal"].append({"d": self.today, "text": text})
@@ -127,26 +145,26 @@ class Lab:
         self.add(g, "hunter", None, f"fresh {FNAME[fam]} idea (family odds {w[FAMS.index(fam)] / sum(w):.0%})")
 
     def evolver(self):
-        P = self.pool()
-        if len(P) < 2:
+        E = self.S.get("elite", [])
+        if len(E) < 2:
             return self.hunter()
         best = None
         for _ in range(3):
-            c = self.rng.choice(P)
-            if best is None or self.score(c) > self.score(best):
+            c = self.rng.choice(E)
+            if best is None or c["sh"] > best["sh"]:
                 best = c
-        mates = [x for x in P if x is not best and x["fam"] == best["fam"] and x["sym"] == best["sym"]]
+        mates = [x for x in E if x is not best and x["g"]["fam"] == best["g"]["fam"] and x["g"]["sym"] == best["g"]["sym"]]
         if mates and self.rng.random() < 0.25:
             m = self.rng.choice(mates)
-            child = core.genome_of(best)
+            child = core.genome_of(best["g"])
             for k in child["p"]:
-                child["p"][k] = (best["p"][k] + m["p"][k]) / 2
-            child["sl"] = (best["sl"] + m["sl"]) / 2
+                child["p"][k] = (best["g"]["p"][k] + m["g"]["p"][k]) / 2
+            child["sl"] = (best["g"]["sl"] + m["g"]["sl"]) / 2
             core.fix(child, self.rng)
             note = f"crossed {best['id']} with {m['id']}"
         else:
-            child = core.mutate(best, 0.25, self.rng)
-            note = f"mutated {best['id']} (gen {best['gen']})"
+            child = core.mutate(best["g"], 0.25, self.rng)
+            note = f"mutated {best['id']} (gen {best['gen']}, training Sharpe {best['sh']:.2f})"
         if self.in_graveyard(child):
             return
         self.add(child, "evolver", best, note)
@@ -177,9 +195,12 @@ class Lab:
     def backtest(self, s):
         f = self.S["fam"][s["fam"]]
         f["tried"] += 1
+        self.bump(s, "tried")
         self.S["trials"] += 1
         m = core.metrics(self.ev(s, self.warm, self.train_end))
         s["is"] = m
+        if m["trades"] >= self.cfg["min_train_trades"] and m["sharpe"] > 0:
+            self.add_elite(s)
         h = self.hurdle()
         if m["trades"] < self.cfg["min_train_trades"]:
             return self.reject(s, "backtester", f"only {m['trades']} trades on training data", "too few trades")
@@ -187,6 +208,7 @@ class Lab:
             return self.reject(s, "backtester", f"training Sharpe {m['sharpe']:.2f} below hurdle {h:.2f}", "below Sharpe hurdle")
         s["passed_is"] = True
         f["is_pass"] += 1
+        self.bump(s, "is_pass")
         s["stage"] = "tested"
         self.journal(s, f"Training: Sharpe {m['sharpe']:.2f}, return {m['ret']:.1%}, DD {m['dd']:.1%}, {m['trades']} trades.")
         self.log("backtester", f"{s['id']} passed training: Sharpe {m['sharpe']:.2f}, {m['trades']} trades.", "ok")
@@ -209,6 +231,7 @@ class Lab:
             return self.reject(s, "critic", f"at 3x costs Sharpe falls to {hc['sharpe']:.2f}", "dies under costs")
         s["stage"] = "challenged"
         self.S["fam"][s["fam"]]["crit"] += 1
+        self.bump(s, "crit")
         self.journal(s, f"Survived the Critic: holdout {oos['sharpe']:.2f}, jitter {med:.2f}, costs {hc['sharpe']:.2f}.")
         self.log("critic", f"{s['id']} survived all three challenges.", "ok")
 
@@ -227,6 +250,7 @@ class Lab:
         s["entry_date"] = self.today
         s["fwd_from"] = len(self.dates)  # first bar that did not exist yet
         self.S["fam"][s["fam"]]["fwd"] = self.S["fam"][s["fam"]].get("fwd", 0) + 1
+        self.bump(s, "fwd")
         self.journal(s, f"Approved. True forward test starts after {self.today}.")
         self.log("risk", f"{s['id']} approved for forward test.", "ok")
 
@@ -241,6 +265,7 @@ class Lab:
         self.S["graveyard"].append(s["id"])
         f = self.S["fam"][s["fam"]]
         f["ret"] += 1
+        self.bump(s, "ret")
         fw = s.get("fwd") or {"sharpe": 0.0}
         if was_fwd:
             f["is_sum"] += s["is"]["sharpe"]
@@ -276,6 +301,7 @@ class Lab:
                         s["stage"] = "promoted"
                         f = self.S["fam"][s["fam"]]
                         f["prom"] += 1
+                        self.bump(s, "prom")
                         f["is_sum"] += s["is"]["sharpe"]
                         f["fwd_sum"] += m["sharpe"]
                         f["fwd_n"] += 1
@@ -295,7 +321,7 @@ class Lab:
         S = self.S
         for _ in range(batch):
             if len([s for s in S["strategies"] if s["stage"] == "queued"]) < 4:
-                (self.evolver() if len(self.pool()) >= 2 and self.rng.random() < 0.6 else self.hunter())
+                (self.evolver() if self.cfg['evolve'] and len(self.S.get('elite', [])) >= 2 and self.rng.random() < 0.6 else self.hunter())
             for stage, fn in (("queued", self.backtest), ("tested", self.critic), ("challenged", self.risk)):
                 s = next((x for x in S["strategies"] if x["stage"] == stage), None)
                 if s:
