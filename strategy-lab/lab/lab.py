@@ -1,0 +1,347 @@
+"""The agent pipeline: Hunter, Evolver, Researcher (Claude), Backtester, Critic, Risk Officer,
+Forward Tester and Archivist. All state lives in one JSON-serialisable dict so a scheduled job
+can load it, advance it, and save it.
+"""
+import math
+import random
+from . import core
+from .core import FAMS, FNAME, SPEC, label, near
+
+AGENTS = ["hunter", "evolver", "researcher", "backtester", "critic", "risk", "forward", "brain"]
+DEFAULTS = {"fee_bps": 5, "fwd_bars": 40, "max_forward": 10, "max_promoted": 12, "research_batch": 250,
+            "min_train_trades": 15, "critic_oos_sharpe": 0.25, "stale_graveyard": 300}
+
+
+def new_state(symbols, dates, cfg):
+    n = len(dates)
+    t_end = int(n * 0.65)
+    h_end = n  # holdout runs from train end to the last bar available at start
+    return {
+        "meta": {"symbols": symbols, "created": dates[-1], "train_end": dates[t_end - 1], "hold_end": dates[h_end - 1],
+                 "last_date": dates[-1]},
+        "strategies": [], "next_id": 1, "trials": 0,
+        "fam": {f: {"tried": 0, "is_pass": 0, "crit": 0, "prom": 0, "ret": 0, "is_sum": 0.0, "fwd_sum": 0.0, "fwd_n": 0} for f in FAMS},
+        "reasons": {}, "lessons": [], "graveyard": [], "decay": [], "book": [], "logs": {a: [] for a in AGENTS},
+        "runs": 0,
+    }
+
+
+class Lab:
+    def __init__(self, state, data, cfg, seed):
+        self.S, self.cfg = state, {**DEFAULTS, **cfg}
+        self.dates, self.closes = data["dates"], data["closes"]
+        self.symbols = state["meta"]["symbols"]
+        self.c = [self.closes[s] for s in self.symbols]
+        self.idx = {d: i for i, d in enumerate(self.dates)}
+        m = state["meta"]
+        self.train_end = self.idx[m["train_end"]] + 1
+        self.hold_end = self.idx[m["hold_end"]] + 1
+        self.warm = max(30, min(120, self.train_end // 6))
+        self.fee = self.cfg["fee_bps"] / 10000
+        self.rng = random.Random(seed)
+        self.today = self.dates[-1]
+        self.by_id = {s["id"]: s for s in state["strategies"]}
+
+    # ---------- helpers ----------
+    def log(self, agent, text, kind="info"):
+        L = self.S["logs"][agent]
+        L.append({"d": self.today, "text": text, "kind": kind})
+        del L[:-150]
+
+    def lab_label(self, s):
+        return label(s, self.symbols)
+
+    def ev(self, g, start, end, fee=None):
+        return core.run(g, self.c[g["sym"]], start, end, self.fee if fee is None else fee)
+
+    def hurdle(self):
+        return min(1.25, 0.5 + 0.2 * math.log(1 + self.S["trials"] / 25))
+
+    def active(self):
+        return [s for s in self.S["strategies"] if s["stage"] in ("forward", "promoted")]
+
+    def fam_weights(self):
+        w = []
+        for f in FAMS:
+            x = self.S["fam"][f]
+            succ = x["crit"] + 2 * x["prom"] - 0.5 * x["ret"]
+            w.append(0.3 + (succ + 1) / (x["tried"] + 5) * 10)
+        t = sum(w)
+        return [0.12 + 0.4 * v / t for v in w]
+
+    def pick_fam(self):
+        w = self.fam_weights()
+        r = self.rng.random() * sum(w)
+        for f, v in zip(FAMS, w):
+            r -= v
+            if r <= 0:
+                return f
+        return FAMS[0]
+
+    def in_graveyard(self, g):
+        S = self.S
+        dead = [self.by_id[i] for i in S["graveyard"] if i in self.by_id]
+        live = [s for s in S["strategies"] if s["stage"] != "rejected"]
+        recent_rej = [s for s in S["strategies"] if s["stage"] == "rejected"][-200:]
+        return any(near(g, b) for b in dead + live + recent_rej)
+
+    def journal(self, s, text):
+        s["journal"].append({"d": self.today, "text": text})
+        del s["journal"][:-12]
+
+    def add(self, g, src, parent, note):
+        S = self.S
+        s = {**g, "id": f"S-{S['next_id']:04d}", "gen": (parent["gen"] + 1) if parent else 1,
+             "parent": parent["id"] if parent else None, "src": src, "stage": "queued", "journal": [],
+             "born": self.today}
+        S["next_id"] += 1
+        S["strategies"].append(s)
+        self.by_id[s["id"]] = s
+        self.journal(s, f"Proposed by {src}: {note}")
+        self.log(src, f"{s['id']} {self.lab_label(s)} · {note}")
+        return s
+
+    def reject(self, s, by, why, short):
+        s["stage"], s["by"], s["why"] = "rejected", by, why
+        self.S["reasons"][short] = self.S["reasons"].get(short, 0) + 1
+        self.journal(s, f"Rejected by {by}: {why}")
+
+    # ---------- proposers ----------
+    def pool(self):
+        return [s for s in self.S["strategies"] if s.get("passed_is") and s["stage"] not in ("retired", "queued")]
+
+    @staticmethod
+    def score(s):
+        v = 1.5 if s["stage"] == "promoted" else 0.0
+        v += s["oos"]["sharpe"] if s.get("oos") else s["is"]["sharpe"] * 0.5
+        if s.get("fwd") and s["fwd"]["n"] > 10:
+            v += s["fwd"]["sharpe"]
+        return v
+
+    def hunter(self):
+        fam = self.pick_fam()
+        g = core.rand_genome(fam, len(self.symbols), self.rng)
+        if self.in_graveyard(g):
+            return
+        w = self.fam_weights()
+        self.add(g, "hunter", None, f"fresh {FNAME[fam]} idea (family odds {w[FAMS.index(fam)] / sum(w):.0%})")
+
+    def evolver(self):
+        P = self.pool()
+        if len(P) < 2:
+            return self.hunter()
+        best = None
+        for _ in range(3):
+            c = self.rng.choice(P)
+            if best is None or self.score(c) > self.score(best):
+                best = c
+        mates = [x for x in P if x is not best and x["fam"] == best["fam"] and x["sym"] == best["sym"]]
+        if mates and self.rng.random() < 0.25:
+            m = self.rng.choice(mates)
+            child = core.genome_of(best)
+            for k in child["p"]:
+                child["p"][k] = (best["p"][k] + m["p"][k]) / 2
+            child["sl"] = (best["sl"] + m["sl"]) / 2
+            core.fix(child, self.rng)
+            note = f"crossed {best['id']} with {m['id']}"
+        else:
+            child = core.mutate(best, 0.25, self.rng)
+            note = f"mutated {best['id']} (gen {best['gen']})"
+        if self.in_graveyard(child):
+            return
+        self.add(child, "evolver", best, note)
+
+    def submit_ideas(self, ideas):
+        """Ideas from the Researcher (Claude). Validated strictly, then queued like any other."""
+        added = skipped = 0
+        for o in ideas[:5]:
+            try:
+                fam = o["fam"]
+                if fam not in FAMS:
+                    raise ValueError
+                p = {k: float(o["p"][k]) for k in SPEC[fam]}
+                g = core.fix({"fam": fam, "p": p, "sl": float(o.get("sl", 3)), "tp": max(0.0, float(o.get("tp", 0))),
+                              "short": bool(o.get("short", False)),
+                              "sym": int(clamp_int(o.get("sym", 0), 0, len(self.symbols) - 1))}, self.rng)
+            except Exception:
+                skipped += 1
+                continue
+            if self.in_graveyard(g):
+                skipped += 1
+                continue
+            self.add(g, "researcher", None, "Claude hypothesis: " + str(o.get("hypothesis", "no reason given"))[:160])
+            added += 1
+        self.log("researcher", f"Submitted {added} hypotheses, discarded {skipped}.", "ok" if added else "bad")
+
+    # ---------- evaluators ----------
+    def backtest(self, s):
+        f = self.S["fam"][s["fam"]]
+        f["tried"] += 1
+        self.S["trials"] += 1
+        m = core.metrics(self.ev(s, self.warm, self.train_end))
+        s["is"] = m
+        h = self.hurdle()
+        if m["trades"] < self.cfg["min_train_trades"]:
+            return self.reject(s, "backtester", f"only {m['trades']} trades on training data", "too few trades")
+        if m["sharpe"] < h or m["ret"] <= 0:
+            return self.reject(s, "backtester", f"training Sharpe {m['sharpe']:.2f} below hurdle {h:.2f}", "below Sharpe hurdle")
+        s["passed_is"] = True
+        f["is_pass"] += 1
+        s["stage"] = "tested"
+        self.journal(s, f"Training: Sharpe {m['sharpe']:.2f}, return {m['ret']:.1%}, DD {m['dd']:.1%}, {m['trades']} trades.")
+        self.log("backtester", f"{s['id']} passed training: Sharpe {m['sharpe']:.2f}, {m['trades']} trades.", "ok")
+
+    def critic(self, s):
+        oos = core.metrics(self.ev(s, self.train_end, self.hold_end))
+        s["oos"] = oos
+        if oos["trades"] < 4 or oos["ret"] <= 0 or oos["sharpe"] < self.cfg["critic_oos_sharpe"]:
+            self.log("critic", f"{s['id']} holdout: Sharpe {oos['sharpe']:.2f} vs {s['is']['sharpe']:.2f} in training. FAIL", "bad")
+            return self.reject(s, "critic", f"holdout Sharpe {oos['sharpe']:.2f}, return {oos['ret']:.1%}, {oos['trades']} trades", "failed holdout")
+        v = sorted(core.metrics(self.ev(core.mutate(s, 0.15, self.rng), self.warm, self.train_end))["sharpe"] for _ in range(6))
+        med = (v[2] + v[3]) / 2
+        s["jitter"] = round(med, 3)
+        if med < max(0.3, 0.5 * s["is"]["sharpe"]):
+            self.log("critic", f"{s['id']} jitter: median Sharpe {med:.2f} vs {s['is']['sharpe']:.2f}. FAIL", "bad")
+            return self.reject(s, "critic", f"±15% parameter jitter drops median Sharpe to {med:.2f}", "fragile to parameters")
+        hc = core.metrics(self.ev(s, self.warm, self.train_end, self.fee * 3))
+        if hc["sharpe"] <= 0 or hc["ret"] <= 0:
+            self.log("critic", f"{s['id']} 3x costs: Sharpe {hc['sharpe']:.2f}. FAIL", "bad")
+            return self.reject(s, "critic", f"at 3x costs Sharpe falls to {hc['sharpe']:.2f}", "dies under costs")
+        s["stage"] = "challenged"
+        self.S["fam"][s["fam"]]["crit"] += 1
+        self.journal(s, f"Survived the Critic: holdout {oos['sharpe']:.2f}, jitter {med:.2f}, costs {hc['sharpe']:.2f}.")
+        self.log("critic", f"{s['id']} survived all three challenges.", "ok")
+
+    def risk(self, s):
+        act = self.active()
+        dup = next((a for a in act if near(s, a)), None)
+        if dup:
+            self.log("risk", f"{s['id']} crowds {dup['id']}.", "bad")
+            return self.reject(s, "risk", f"crowded: near-identical to {dup['id']}", "crowding")
+        if s["is"]["dd"] > 0.30 or s["oos"]["dd"] > 0.20:
+            self.log("risk", f"{s['id']} drawdown too deep.", "bad")
+            return self.reject(s, "risk", f"drawdown too deep ({s['is']['dd']:.1%} / {s['oos']['dd']:.1%})", "drawdown too deep")
+        if len([a for a in act if a["stage"] == "forward"]) >= self.cfg["max_forward"]:
+            return  # wait for capacity
+        s["stage"] = "forward"
+        s["entry_date"] = self.today
+        s["fwd_from"] = len(self.dates)  # first bar that did not exist yet
+        self.S["fam"][s["fam"]]["fwd"] = self.S["fam"][s["fam"]].get("fwd", 0) + 1
+        self.journal(s, f"Approved. True forward test starts after {self.today}.")
+        self.log("risk", f"{s['id']} approved for forward test.", "ok")
+
+    def lesson(self, text):
+        self.S["lessons"].append({"d": self.today, "text": text})
+        del self.S["lessons"][:-200]
+        self.log("brain", text, "lesson")
+
+    def retire(self, s, why):
+        was_fwd = s["stage"] == "forward"
+        s["stage"] = "retired"
+        self.S["graveyard"].append(s["id"])
+        f = self.S["fam"][s["fam"]]
+        f["ret"] += 1
+        fw = s.get("fwd") or {"sharpe": 0.0}
+        if was_fwd:
+            f["is_sum"] += s["is"]["sharpe"]
+            f["fwd_sum"] += fw["sharpe"]
+            f["fwd_n"] += 1
+            self.S["decay"].append(round(s["is"]["sharpe"] - fw["sharpe"], 3))
+        self.journal(s, f"Retired: {why}")
+        over = s["is"]["sharpe"] - fw["sharpe"]
+        self.lesson(f"{s['id']} {self.lab_label(s)} retired. Sharpe {s['is']['sharpe']:.2f} training, "
+                    f"{s['oos']['sharpe']:.2f} holdout, {fw['sharpe']:.2f} on fresh bars. {why}."
+                    + (" Likely overfit; avoid this neighbourhood." if over > 1 else ""))
+
+    def forward_update(self):
+        """Advance every forward/promoted strategy over the real bars that arrived since it entered."""
+        n = len(self.dates)
+        book_sum, cnt = 0.0, 0
+        for s in self.S["strategies"]:
+            if s["stage"] not in ("forward", "promoted"):
+                continue
+            r = self.ev(s, s["fwd_from"], n)
+            m = core.metrics(r)
+            s["fwd"], s["next"] = m, r["next"]
+            if not m["n"]:
+                continue
+            if s["stage"] == "promoted":
+                book_sum += r["rets"][-1]
+                cnt += 1
+            if s["stage"] == "forward":
+                if m["n"] >= 10 and m["dd"] > 0.12:
+                    self.retire(s, f"drawdown breach {m['dd']:.1%} after {m['n']} fresh bars")
+                elif m["n"] >= self.cfg["fwd_bars"]:
+                    if m["ret"] > 0 and m["sharpe"] > 0.3 and len([a for a in self.active() if a["stage"] == "promoted"]) < self.cfg["max_promoted"]:
+                        s["stage"] = "promoted"
+                        f = self.S["fam"][s["fam"]]
+                        f["prom"] += 1
+                        f["is_sum"] += s["is"]["sharpe"]
+                        f["fwd_sum"] += m["sharpe"]
+                        f["fwd_n"] += 1
+                        self.S["decay"].append(round(s["is"]["sharpe"] - m["sharpe"], 3))
+                        self.journal(s, f"Promoted after {m['n']} real fresh bars: Sharpe {m['sharpe']:.2f}, return {m['ret']:.1%}.")
+                        self.lesson(f"{s['id']} {self.lab_label(s)} promoted: Sharpe {s['is']['sharpe']:.2f} training, {m['sharpe']:.2f} on {m['n']} real fresh bars.")
+                    elif m["ret"] <= 0 or m["sharpe"] <= 0.3:
+                        self.retire(s, f"failed forward test (Sharpe {m['sharpe']:.2f}, return {m['ret']:.1%} over {m['n']} bars)")
+            elif m["dd"] > 0.2 or (m["n"] >= 150 and m["sharpe"] < 0):
+                self.retire(s, f"decayed live (drawdown {m['dd']:.1%}, Sharpe {m['sharpe']:.2f})")
+        last = self.S["book"][-1][1] if self.S["book"] else 1.0
+        self.S["book"].append([self.today, round(last * (1 + (book_sum / cnt if cnt else 0.0)), 5)])
+        del self.S["book"][:-1500]
+
+    # ---------- one research cycle ----------
+    def research(self, batch):
+        S = self.S
+        for _ in range(batch):
+            if len([s for s in S["strategies"] if s["stage"] == "queued"]) < 4:
+                (self.evolver() if len(self.pool()) >= 2 and self.rng.random() < 0.6 else self.hunter())
+            for stage, fn in (("queued", self.backtest), ("tested", self.critic), ("challenged", self.risk)):
+                s = next((x for x in S["strategies"] if x["stage"] == stage), None)
+                if s:
+                    fn(s)
+        # keep the file small: only the most recent rejected strategies keep their detail
+        rej = [s for s in S["strategies"] if s["stage"] == "rejected"]
+        drop = set(id(s) for s in rej[:-self.cfg["stale_graveyard"]])
+        if drop:
+            S["strategies"] = [s for s in S["strategies"] if id(s) not in drop]
+            self.by_id = {s["id"]: s for s in S["strategies"]}
+
+    def review(self):
+        S = self.S
+        top = sorted(S["reasons"].items(), key=lambda kv: -kv[1])[:1]
+        dec = sum(S["decay"]) / len(S["decay"]) if S["decay"] else None
+        self.log("brain", f"Review {self.today}: {S['trials']} backtests, "
+                 f"{len([s for s in S['strategies'] if s['stage'] == 'promoted'])} promoted, "
+                 f"{len([s for s in S['strategies'] if s['stage'] == 'forward'])} in forward test."
+                 + (f" Top killer: {top[0][0]} ({top[0][1]})." if top else "")
+                 + (f" Backtests overstated real Sharpe by {dec:.2f} on average." if dec is not None else ""), "lesson")
+
+    def researcher_prompt(self):
+        S = self.S
+        fams = "\n".join(f'- "{f}" ({FNAME[f]}): params ' + ", ".join(f"{k} in [{a},{b}]{' integer' if st >= 1 else ''}" for k, (a, b, st) in SPEC[f].items()) for f in FAMS)
+        st = "\n".join(f"{f}: tried {x['tried']}, passed training {x['is_pass']}, survived critic {x['crit']}, promoted {x['prom']}, retired {x['ret']}" for f, x in S["fam"].items())
+        lessons = "\n".join("- " + x["text"] for x in S["lessons"][-10:]) or "(none yet)"
+        reasons = "; ".join(f"{k}: {v}" for k, v in sorted(S["reasons"].items(), key=lambda kv: -kv[1])[:5]) or "(none yet)"
+        prom = "; ".join(f"{self.lab_label(s)} (train {s['is']['sharpe']:.2f}, fresh {s['fwd']['sharpe']:.2f})" for s in S["strategies"] if s["stage"] == "promoted" and s.get("fwd"))[:900] or "(none yet)"
+        dead = "; ".join(self.lab_label(self.by_id[i]) for i in S["graveyard"][-8:] if i in self.by_id) or "(none yet)"
+        return f"""You are the Researcher on an automated paper-trading strategy lab running on real daily ETF prices. Propose 3 to 5 new candidate strategies as hypotheses. Each will be backtested, attacked by a Critic (hidden holdout, parameter jitter, 3x costs), risk-checked and forward-tested on genuinely new bars like every other idea. You get no special treatment, so prefer ideas with a reason to work over lucky parameters.
+
+Symbols by index: {", ".join(f"{i}={n}" for i, n in enumerate(self.symbols))}.
+Strategy families:
+{fams}
+Each candidate also has: sl (stop loss percent 1 to 8), tp (take profit percent 3 to 20, or 0 for none), short (true to also short), sym (symbol index).
+
+Results so far by family:
+{st}
+Most common rejection reasons: {reasons}
+Promoted so far: {prom}
+Recently retired (do not repeat these neighbourhoods): {dead}
+Recent lessons from the Archivist:
+{lessons}
+
+Return ONLY a JSON array, no prose. Each element: {{"fam":string,"p":{{exactly the family's params}},"sl":number,"tp":number,"short":boolean,"sym":integer,"hypothesis":string of at most 150 characters grounded in the results above}}."""
+
+
+def clamp_int(v, a, b):
+    return max(a, min(b, int(round(float(v)))))

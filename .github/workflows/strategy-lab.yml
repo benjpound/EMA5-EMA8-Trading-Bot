@@ -1,0 +1,44 @@
+name: strategy-lab
+on:
+  schedule:
+    - cron: "40 21 * * 1-5"   # daily, after the US close: update forward tests, research, trade
+    - cron: "15 */6 * * *"    # every 6 hours: research only
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "all, research or trade"
+        default: "all"
+concurrency:
+  group: strategy-lab
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: strategy-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the lab
+        env:
+          ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TRADE_ENABLED: ${{ vars.TRADE_ENABLED }}
+          MODE: ${{ github.event.schedule == '15 */6 * * *' && 'research' || (github.event.inputs.mode || 'all') }}
+        run: python -m lab.run --mode "$MODE"
+      - name: Save state
+        working-directory: .
+        run: |
+          git config user.name "strategy-lab-bot"
+          git config user.email "strategy-lab-bot@users.noreply.github.com"
+          git add strategy-lab/state strategy-lab/reports
+          git diff --cached --quiet || git commit -m "lab: update $(date -u +%F\ %H:%M)"
+          git pull --rebase -X theirs || true
+          git push
