@@ -119,3 +119,15 @@ opens http://127.0.0.1:8765 in your browser (only visible on your own computer).
 
 To view an existing state without running the lab: `python -m lab.serve`. The dashboard reads `state/state.json`, which is
 saved after every research loop, so messages appear in batches rather than word by word.
+
+## Run on past data (no Alpaca keys)
+
+```
+python -m pip install arch
+python -m lab.run --source history --claude-cli --forever --dashboard
+```
+
+Replays real S&P 500 / Nasdaq / WTI daily prices (1999-2018). The lab starts knowing only the first 2500 bars
+(`--replay-start`) and reveals 5 new bars after every research loop (`--replay-step`), so strategies get
+forward-tested on bars they never saw. Debates run if Claude is available. Nothing is traded. It stops when the
+history runs out. Use a separate `--state` file, or delete `state/state.json`, when switching data source.
