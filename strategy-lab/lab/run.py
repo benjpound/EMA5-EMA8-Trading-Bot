@@ -177,6 +177,10 @@ def run_once(a):
                         S["meta"]["claude_ok"] = True
                     except llm.LimitReached:
                         pass
+                    except llm.LoginNeeded as e:
+                        print(f"stopping: Claude Code is not signed in, or its sign-in expired:\n  {e}\n"
+                              "start-lab.bat signs you in now. From PowerShell instead, run:  py -m lab.login", flush=True)
+                        sys.exit(3)  # start-lab.bat sees 3, runs the sign-in, then starts the lab again
                     except Exception as e:
                         sys.exit(f"stopping: Claude Code was found at {getattr(chat, 'exe', '?')} but a test call failed:\n  {e}\n"
                                  "Most often it is not logged in. Open PowerShell and run that program once, e.g.:\n"

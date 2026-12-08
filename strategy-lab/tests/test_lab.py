@@ -156,6 +156,24 @@ class CliChat(unittest.TestCase):
         for flag in ("-p", "--model sonnet", "--system-prompt be a quant", "--tools", "--no-session-persistence"):
             self.assertIn(flag, out)
 
+    def test_expired_login_stops_debates_fast(self):
+        from lab import llm, debate
+        d = self._fake_claude('echo "Failed to authenticate: this login reached its time limit. Run claude auth login" >&2; exit 1')
+        old = os.environ["PATH"]
+        os.environ["PATH"] = d + ":" + old
+        try:
+            chat = llm.make_cli_chat("sonnet")
+            with self.assertRaises(llm.LoginNeeded):
+                chat("s", "u")
+            dd = data.synthetic(SYMS, 1500, 5)
+            S = labmod.new_state(SYMS, dd["dates"], {})
+            lab = labmod.Lab(S, dd, {}, seed=1)
+            self.assertEqual(debate.run_session(lab, chat, {}), "LIMIT")  # stops asking instead of failing every turn
+            self.assertFalse(S["meta"]["claude_ok"])
+            self.assertIn("sign-in expired", S["logs"]["chair"][-1]["text"])
+        finally:
+            os.environ["PATH"] = old
+
     def test_usage_limit_stops_the_session(self):
         from lab import llm, debate
         d = self._fake_claude('echo "Claude usage limit reached. Resets at 5pm" >&2; exit 1')

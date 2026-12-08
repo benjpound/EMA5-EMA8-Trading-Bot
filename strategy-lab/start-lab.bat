@@ -13,7 +13,20 @@ if not defined PYEXE (
   exit /b 1
 )
 %PYEXE% -m pip install --quiet arch
+set SIGNED=
+:start
 %PYEXE% -m lab.run --source history --claude-cli --forever --dashboard
+if not "%ERRORLEVEL%"=="3" goto stopped
+if defined SIGNED goto stopped
+rem 3 means Claude Code needs signing in: do it now, then start the lab again
+echo.
+%PYEXE% -m lab.login
+if errorlevel 1 goto stopped
+set SIGNED=1
+echo.
+echo Starting the lab again...
+goto start
+:stopped
 echo.
 echo The lab stopped. See the messages above.
 pause

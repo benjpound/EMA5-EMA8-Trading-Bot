@@ -15,6 +15,14 @@ class LimitReached(Exception):
     """The Claude subscription's usage limit (or the API rate limit) was hit. Stop asking until it resets."""
 
 
+class LoginNeeded(Exception):
+    """Claude Code is not signed in, or its sign-in expired. Fix: python -m lab.login (start-lab.bat does it for you)."""
+
+
+AUTH_WORDS = ("failed to authenticate", "auth login", "not logged in", "please log in", "please run /login", "invalid api key",
+              "oauth token", "authentication_error", "token has expired", "setup-token")
+
+
 def find_claude():
     """Path to the Claude Code program. Checks CLAUDE_CLI, PATH, then the places Windows installs put it
     (the desktop app keeps its own copy under %APPDATA%\\Claude\\claude-code). Returns None if not found."""
@@ -82,6 +90,8 @@ def make_cli_chat(model="sonnet", timeout=300):
             msg = (r.stderr + r.stdout).lower()
             if any(w in msg for w in ("usage limit", "rate limit", "limit reached", "429", "quota", "credit balance")):
                 raise LimitReached((r.stderr or r.stdout)[:200])
+            if any(w in msg for w in AUTH_WORDS):
+                raise LoginNeeded((r.stderr or r.stdout).strip()[:300])
             if mode["full"] and any(w in msg for w in ("unknown option", "unrecognized", "unexpected argument", "invalid option")):
                 mode["full"] = False
                 return chat(system, user)

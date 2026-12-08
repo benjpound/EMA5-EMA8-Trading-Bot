@@ -99,6 +99,7 @@ You need Python 3.10+ and, for debates, Claude Code installed and logged in (`np
     python3 -m lab.run --claude-cli --forever       # debates on your Claude login, repeats until you stop it
 
 - `--claude-cli` uses the `claude` command on your machine with your normal login, so no `setup-token` is needed.
+  If that sign-in expires, the lab stops with exit code 3 and `start-lab.bat` signs you in again (`py -m lab.login` does the same by hand), then restarts.
 - `--forever` runs a session, sleeps `--sleep-minutes` (default 30), and repeats. Press Ctrl+C or create a file named `PAUSE` in this folder to stop.
 - State is saved to `state/state.json` after every research loop, so stopping and restarting resumes where it left off. Reports are in `reports/`.
 - Orders go to the paper account only when `TRADE_ENABLED=true` is set in the environment.
