@@ -123,7 +123,11 @@ def run_once(a):
             S["meta"]["last_date"] = d["dates"][-1]
         key, token = os.environ.get("ANTHROPIC_API_KEY"), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
         if token or a.claude_cli or os.environ.get("USE_CLAUDE_CLI") == "1":  # prefer the subscription: no billed API usage
-            chat, via = llm.make_cli_chat(cfg.get("claude_cli_model", "sonnet")), "Claude subscription"
+            try:
+                chat, via = llm.make_cli_chat(cfg.get("claude_cli_model", "sonnet")), "Claude subscription"
+            except FileNotFoundError as e:
+                sys.exit(f"stopping: {e}\nTo find it, run in PowerShell:  Get-Command claude   (or: where.exe claude)\n"
+                         "then set it for this window, e.g.:  $env:CLAUDE_CLI = 'C:\\path\\to\\claude.exe'  and start again.")
         elif key:
             chat, via = llm.make_chat(key, cfg.get("claude_model", "claude-sonnet-5-5")), "Anthropic API key"
         else:

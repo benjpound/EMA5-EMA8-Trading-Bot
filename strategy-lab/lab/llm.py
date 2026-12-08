@@ -15,10 +15,45 @@ class LimitReached(Exception):
     """The Claude subscription's usage limit (or the API rate limit) was hit. Stop asking until it resets."""
 
 
+def find_claude():
+    """Path to the Claude Code program. Checks CLAUDE_CLI, PATH, then the places Windows installs put it
+    (the desktop app keeps its own copy under %APPDATA%\\Claude\\claude-code). Returns None if not found."""
+    env = os.environ.get("CLAUDE_CLI")
+    if env and os.path.exists(env):
+        return env
+    for name in ("claude.exe", "claude"):
+        w = shutil.which(name)
+        if w:
+            return w
+    home = os.path.expanduser("~")
+    cands = [os.path.join(home, ".local", "bin", "claude.exe"), os.path.join(home, ".claude", "local", "claude.exe"),
+             os.path.join(home, ".local", "bin", "claude")]
+    for root in (os.environ.get("APPDATA"), os.environ.get("LOCALAPPDATA")):
+        if not root:
+            continue
+        for sub in ("Claude/claude-code", "Claude/claude-code-vm", "AnthropicClaude", "Programs/claude"):
+            base = os.path.join(root, sub)
+            if os.path.isdir(base):
+                for dp, _, fs in os.walk(base):
+                    for f in fs:
+                        if f.lower() == "claude.exe":
+                            cands.append(os.path.join(dp, f))
+                    if dp.count(os.sep) - base.count(os.sep) >= 3:
+                        break
+    found = [c for c in cands if os.path.isfile(c)]
+    found.sort(key=lambda c: os.path.getmtime(c), reverse=True)
+    if found:
+        return found[0]
+    w = shutil.which("claude.cmd")
+    return w
+
+
 def make_cli_chat(model="sonnet", timeout=300):
     """chat(system, user) -> text, through the Claude Code CLI so it draws on a Claude *subscription*
     (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`) instead of a billed API key. No tools, no session saved."""
-    exe = shutil.which("claude") or "claude"
+    exe = find_claude()
+    if not exe:
+        raise FileNotFoundError("Could not find the Claude Code program (claude.exe). Install Claude Code, or set CLAUDE_CLI to its full path.")
     cwd = tempfile.mkdtemp(prefix="lab-chat-")
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}  # an API key would take precedence over the token
 
