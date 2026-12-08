@@ -131,3 +131,13 @@ Replays real S&P 500 / Nasdaq / WTI daily prices (1999-2018). The lab starts kno
 (`--replay-start`) and reveals 5 new bars after every research loop (`--replay-step`), so strategies get
 forward-tested on bars they never saw. Debates run if Claude is available. Nothing is traded. It stops when the
 history runs out. Use a separate `--state` file, or delete `state/state.json`, when switching data source.
+
+## Strategy City and the launcher
+
+The dashboard at http://127.0.0.1:8765/ is now a 3D "Strategy City": nine stations in a ring (Ideas, Backtest,
+Out-of-sample, Walk-forward, Monte Carlo, Neighbours, Higher costs, Portfolio check, Paper trading) with a gold vault
+in the middle for promoted strategies. Agents walk between stations and talk in speech bubbles. Drag to rotate,
+scroll to zoom, right-drag or Shift-drag to pan, click a tower for its record. `/classic` has the old tables.
+
+Double-click `start-lab.bat` to start everything. `install-shortcuts.ps1` adds a Desktop shortcut and (optionally)
+starts the lab at every Windows login. The Critic now also runs a walk-forward check and a Monte Carlo drawdown check.

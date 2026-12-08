@@ -122,6 +122,7 @@ class Lab:
 
     def reject(self, s, by, why, short):
         s["stage"], s["by"], s["why"] = "rejected", by, why
+        s["failed_at"] = s.get("gate", 0) + 1  # the station (1-9) that turned it away
         self.S["reasons"][short] = self.S["reasons"].get(short, 0) + 1
         self.journal(s, f"Rejected by {by}: {why}")
 
@@ -199,6 +200,7 @@ class Lab:
 
     # ---------- evaluators ----------
     def backtest(self, s):
+        s["gate"] = 1
         f = self.S["fam"][s["fam"]]
         f["tried"] += 1
         self.bump(s, "tried")
@@ -213,6 +215,7 @@ class Lab:
         if m["sharpe"] < h or m["ret"] <= 0:
             return self.reject(s, "backtester", f"training Sharpe {m['sharpe']:.2f} below hurdle {h:.2f}", "below Sharpe hurdle")
         s["passed_is"] = True
+        s["gate"] = 2
         f["is_pass"] += 1
         self.bump(s, "is_pass")
         s["stage"] = "tested"
@@ -225,17 +228,51 @@ class Lab:
         if oos["trades"] < 4 or oos["ret"] <= 0 or oos["sharpe"] < self.cfg["critic_oos_sharpe"]:
             self.log("critic", f"{s['id']} holdout: Sharpe {oos['sharpe']:.2f} vs {s['is']['sharpe']:.2f} in training. FAIL", "bad")
             return self.reject(s, "critic", f"holdout Sharpe {oos['sharpe']:.2f}, return {oos['ret']:.1%}, {oos['trades']} trades", "failed holdout")
+        s["gate"] = 3
+        # walk-forward: it has to keep working as the window moves forward (4 consecutive slices, train + holdout)
+        full = self.ev(s, self.warm, self.hold_end)
+        rets, k = full["rets"], 4
+        step = len(rets) // k
+        slices = [rets[i * step:(i + 1) * step if i < k - 1 else len(rets)] for i in range(k)]
+        pos = sum(1 for sl in slices if sl and math.prod(1 + x for x in sl) > 1)
+        s["wf"] = pos
+        if pos < 3:
+            self.log("critic", f"{s['id']} walk-forward: profitable in only {pos} of {k} windows. FAIL", "bad")
+            return self.reject(s, "critic", f"walk-forward: profitable in only {pos} of {k} windows", "failed walk-forward")
+        s["gate"] = 4
+        # Monte Carlo: shuffle the daily returns (in 5-day blocks) and look at how deep the drawdown can get
+        blocks = [rets[i:i + 5] for i in range(0, len(rets), 5)]
+        dds = []
+        for _ in range(150):
+            self.rng.shuffle(blocks)
+            e = pk = 1.0
+            d = 0.0
+            for b in blocks:
+                for x in b:
+                    e *= 1 + x
+                    pk = max(pk, e)
+                    d = max(d, 1 - e / pk)
+            dds.append(d)
+        dds.sort()
+        mc = dds[int(len(dds) * 0.95) - 1]
+        s["mc_dd"] = round(mc, 3)
+        if mc > 0.40:
+            self.log("critic", f"{s['id']} Monte Carlo: bad-luck drawdown {mc:.0%}. FAIL", "bad")
+            return self.reject(s, "critic", f"Monte Carlo: 95th percentile drawdown {mc:.0%}", "Monte Carlo drawdown")
+        s["gate"] = 5
         v = sorted(core.metrics(self.ev(core.mutate(s, 0.15, self.rng), self.warm, self.train_end))["sharpe"] for _ in range(6))
         med = (v[2] + v[3]) / 2
         s["jitter"] = round(med, 3)
         if med < max(0.3, 0.5 * s["is"]["sharpe"]):
             self.log("critic", f"{s['id']} jitter: median Sharpe {med:.2f} vs {s['is']['sharpe']:.2f}. FAIL", "bad")
             return self.reject(s, "critic", f"±15% parameter jitter drops median Sharpe to {med:.2f}", "fragile to parameters")
+        s["gate"] = 6
         hc = core.metrics(self.ev(s, self.warm, self.train_end, self.fee * 3))
         if hc["sharpe"] <= 0 or hc["ret"] <= 0:
             self.log("critic", f"{s['id']} 3x costs: Sharpe {hc['sharpe']:.2f}. FAIL", "bad")
             return self.reject(s, "critic", f"at 3x costs Sharpe falls to {hc['sharpe']:.2f}", "dies under costs")
         s["stage"] = "challenged"
+        s["gate"] = 7
         self.S["fam"][s["fam"]]["crit"] += 1
         self.bump(s, "crit")
         self.journal(s, f"Survived the Critic: holdout {oos['sharpe']:.2f}, jitter {med:.2f}, costs {hc['sharpe']:.2f}.")
@@ -253,6 +290,7 @@ class Lab:
         if len([a for a in act if a["stage"] == "forward"]) >= self.cfg["max_forward"]:
             return  # wait for capacity
         s["stage"] = "forward"
+        s["gate"] = 8
         s["entry_date"] = self.today
         s["fwd_from"] = len(self.dates)  # first bar that did not exist yet
         self.S["fam"][s["fam"]]["fwd"] = self.S["fam"][s["fam"]].get("fwd", 0) + 1
@@ -309,6 +347,7 @@ class Lab:
                 elif m["n"] >= self.cfg["fwd_bars"]:
                     if m["ret"] > 0 and m["sharpe"] > 0.3 and len([a for a in self.active() if a["stage"] == "promoted"]) < self.cfg["max_promoted"]:
                         s["stage"] = "promoted"
+                        s["gate"] = 9
                         f = self.S["fam"][s["fam"]]
                         f["prom"] += 1
                         self.bump(s, "prom")
