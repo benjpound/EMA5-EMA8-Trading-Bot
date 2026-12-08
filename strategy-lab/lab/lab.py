@@ -441,6 +441,10 @@ class Lab:
             if s["stage"] == "forward":
                 if m["n"] >= 10 and m["dd"] > 0.12:
                     self.retire(s, f"drawdown breach {m['dd']:.1%} after {m['n']} fresh bars")
+                elif m["n"] >= self.cfg["fwd_bars"] and m["trades"] < 3:
+                    # not enough trades to judge: keep watching, up to 3x the normal paper test
+                    if m["n"] >= 3 * self.cfg["fwd_bars"]:
+                        self.retire(s, f"hardly traded on fresh bars ({m['trades']} trades in {m['n']} bars), so it cannot be judged")
                 elif m["n"] >= self.cfg["fwd_bars"]:
                     if m["ret"] > 0 and m["sharpe"] > 0.3 and len([a for a in self.active() if a["stage"] == "promoted"]) < self.cfg["max_promoted"]:
                         s["stage"] = "promoted"
