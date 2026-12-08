@@ -59,11 +59,17 @@ def make_cli_chat(model="sonnet", timeout=300):
     cwd = tempfile.mkdtemp(prefix="lab-chat-")
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}  # an API key would take precedence over the token
 
+    mode = {"full": True}  # drop the optional flags if this version of Claude Code does not know them
+
     def chat(system, user):
-        cmd = [exe, "-p", "--model", model, "--system-prompt", system, "--tools", "", "--no-session-persistence"]
+        if mode["full"]:
+            cmd = [exe, "-p", "--model", model, "--system-prompt", system, "--tools", "", "--no-session-persistence"]
+        else:
+            cmd = [exe, "-p", "--model", model, "--system-prompt", system]
         for attempt in range(2):
             try:
-                r = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
+                r = subprocess.run(cmd, input=user, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   timeout=timeout, cwd=cwd, env=env)
             except subprocess.TimeoutExpired:
                 if attempt == 0:
                     continue
@@ -76,9 +82,13 @@ def make_cli_chat(model="sonnet", timeout=300):
             msg = (r.stderr + r.stdout).lower()
             if any(w in msg for w in ("usage limit", "rate limit", "limit reached", "429", "quota", "credit balance")):
                 raise LimitReached((r.stderr or r.stdout)[:200])
+            if mode["full"] and any(w in msg for w in ("unknown option", "unrecognized", "unexpected argument", "invalid option")):
+                mode["full"] = False
+                return chat(system, user)
             if attempt == 0:
                 time.sleep(8)
-        raise RuntimeError(f"claude CLI failed (exit {r.returncode}): {(r.stderr or r.stdout)[:150]}")
+        raise RuntimeError(f"claude CLI failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()[:300]}")
+    chat.exe = exe
     return chat
 
 

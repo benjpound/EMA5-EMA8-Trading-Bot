@@ -92,7 +92,7 @@ def _ask(lab, chat, agent, user, expect):
     except LimitReached:
         raise
     except Exception as e:
-        lab.log(agent, f"API error: {type(e).__name__}", "bad")
+        lab.log(agent, f"API error: {type(e).__name__}: {str(e)[:160]}", "bad")
         return None
     finally:
         lab.activity(agent, None)

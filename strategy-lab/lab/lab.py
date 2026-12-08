@@ -384,6 +384,7 @@ class Lab:
         self.log("brain", text, "lesson")
 
     def retire(self, s, why):
+        self.log("forward", f"{s['id']} {self.lab_label(s)} retired: {why}.", "bad")
         was_fwd = s["stage"] == "forward"
         s["stage"] = "retired"
         self.S["graveyard"].append(s["id"])
@@ -441,6 +442,7 @@ class Lab:
                         f["fwd_n"] += 1
                         self.S["decay"].append(round(s["is"]["sharpe"] - m["sharpe"], 3))
                         self.journal(s, f"Promoted after {m['n']} real fresh bars: Sharpe {m['sharpe']:.2f}, return {m['ret']:.1%}.")
+                        self.log("forward", f"{s['id']} {self.lab_label(s)} passed {m['n']} paper bars (Sharpe {m['sharpe']:.2f}, return {m['ret']:.1%}). Promoted to the vault.", "ok")
                         self.lesson(f"{s['id']} {self.lab_label(s)} promoted: Sharpe {s['is']['sharpe']:.2f} training, {m['sharpe']:.2f} on {m['n']} real fresh bars.")
                     elif m["ret"] <= 0 or m["sharpe"] <= 0.3:
                         self.retire(s, f"failed forward test (Sharpe {m['sharpe']:.2f}, return {m['ret']:.1%} over {m['n']} bars)")
