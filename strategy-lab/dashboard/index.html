@@ -54,6 +54,17 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
 .pos{color:var(--gr)}.neg{color:var(--rd)}.dim{color:var(--mut)}
 #j div{padding:2px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:11.5px}
 #ticker{position:fixed;left:290px;right:376px;bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#team{position:fixed;inset:70px 380px 60px 290px;background:rgba(10,6,32,.95);border:1px solid var(--line);border-radius:14px;padding:14px 16px;overflow:auto;display:none;backdrop-filter:blur(8px);z-index:5}
+#team h2{margin:0 0 4px;font-size:16px}#team .sub{color:var(--mut);font-size:12px;margin-bottom:10px}
+#team .x{float:right;cursor:pointer;color:var(--mut)}
+.grp{margin:12px 0 6px;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:1.2px}
+.ac{display:flex;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:rgba(255,255,255,.03)}
+.ac.hl{border-color:#a78bfa;background:rgba(167,139,250,.12)}
+.ac .av{width:34px;height:34px;font-size:12px}
+.ac b{font-size:13px}.ac .role{color:var(--mut);font-size:11px;margin-left:6px}
+.ac p{margin:3px 0;font-size:12px}.ac .now{color:#cfc8ff;font-size:11.5px;border-left:2px solid var(--line);padding-left:7px;margin-top:4px}
+.ac ul{margin:3px 0 0 16px;padding:0;font-size:11.5px;color:#cfc8ff}
+@media(max-width:1100px){#team{inset:70px 12px 60px 12px}}
 #err{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:var(--bg);z-index:9}
 @media(max-width:1100px){#feedbox{display:none}#ticker{right:12px}}
 </style>
@@ -71,11 +82,13 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
   <div class="kpi"><span>Vault P&amp;L</span><b id="k_book">-</b></div>
   <div class="sp"></div>
   <span class="chip" id="conn">connecting...</span><span class="chip" id="upd"></span>
+  <button class="btn" id="teambtn">Team &amp; jobs</button>
   <a class="btn" href="/classic">Tables view</a>
 </div>
 <div id="left"><h3>The pipeline</h3><div id="steps"></div></div>
 <div id="feedbox"><h3>The agents, talking</h3><div id="tabs"></div><div id="feed"></div></div>
 <div id="detail"></div>
+<div id="team"></div>
 <div id="ticker">Waiting for the lab...</div>
 <div id="err"><div><h2>This view needs WebGL</h2><p>Your browser could not start 3D graphics.</p><a class="btn" href="/classic">Open the tables view instead</a></div></div>
 
@@ -95,6 +108,22 @@ const STEPS=[
  ['Paper trading','True new bars, no hindsight','#34d399'],
 ];
 const AG={hunter:['Hunter','#22d3ee'],evolver:['Evolver','#a78bfa'],researcher:['Researcher','#fb923c'],backtester:['Backtester','#60a5fa'],critic:['Critic','#f472b6'],risk:['Risk Officer','#fbbf24'],forward:['Forward Tester','#34d399'],brain:['Archivist','#e5e7eb'],quant:['Quant','#38bdf8'],trader:['Trader','#4ade80'],skeptic:['Skeptic','#f87171'],riskmgr:['Risk Manager','#facc15'],chair:['Chair','#c4b5fd'],coach:['Coach','#fdba74']};
+const JOBS={
+ hunter:['Idea generator','Invents new strategies at random from the five families (SMA cross, RSI, Donchian, Bollinger, Momentum) with random settings, then sends them to Backtest. Produces the most volume and is not biased by past results.','Ideas'],
+ evolver:['Breeder','Takes the best strategies from past training results and mutates or crosses them to find better neighbours. Avoids anything too close to a strategy that already failed.','Ideas'],
+ researcher:['Debate output','Ideas that the Claude debate desk approved after arguing about them. They arrive in the pipeline under this name.','Ideas'],
+ backtester:['Backtester','Runs every idea on the training data (the first 65% of history). Needs enough trades and a Sharpe above the hurdle to pass.','Backtest'],
+ critic:['Critic','Tries to break the survivors: a hidden out-of-sample test, walk-forward windows, a Monte Carlo shuffle for drawdown, nudged settings, and triple costs.','Stations 3 to 7'],
+ risk:['Risk Officer','The portfolio check. Rejects strategies that copy one already running or that draw down too deep, and approves the rest for paper trading.','Portfolio check'],
+ forward:['Forward Tester','Paper trades approved strategies on new bars that did not exist when they were approved. After 40 bars they are promoted to the vault if still profitable, otherwise retired.','Paper trading'],
+ brain:['Archivist','Writes the lessons, reviews each cycle, and reweights which strategy families get tried more or less.','The Vault'],
+ quant:['Quant','Debate desk. Proposes new strategy hypotheses with a reason why each should work now, and defends or revises them when criticised.','The Desk'],
+ trader:['Trader','Debate desk. Critiques each idea on practical trading: entries and exits, costs, slippage, whether it could really be traded.','The Desk'],
+ skeptic:['Skeptic','Debate desk. Tries to prove each idea is luck or overfitting, and votes to kill it.','The Desk'],
+ riskmgr:['Risk Manager','Debate desk. Looks at drawdown, correlation with what already runs, and position size.','The Desk'],
+ chair:['Chair','Debate desk. Rules on which ideas go to the Backtest and sets the agenda (what to explore or avoid next).','The Desk'],
+ coach:['Coach','After outcomes come in, turns the agents reflections into short playbook rules that are fed back into their next prompts.','The Desk']};
+const GROUPS=[['The idea factory',['hunter','evolver','researcher']],['The testing line',['backtester','critic','risk','forward']],['The debate desk (Claude)',['quant','trader','skeptic','riskmgr','chair','coach']],['Memory',['brain']]];
 const DEBATERS=['quant','trader','skeptic','riskmgr','chair','coach'];
 const FNAME={sma:'SMA cross',rsi:'RSI reversion',don:'Donchian breakout',boll:'Bollinger reversion',mom:'Momentum'};
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -173,13 +202,13 @@ const desk=new THREE.Group();desk.position.set(0,0,RING+22);scene.add(desk);
  const h=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex('rgba(167,139,250,1)'),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:.35}));h.scale.set(26,26,1);h.position.y=2;desk.add(h)}
 
 // ---------- agents ----------
-const agents={};
+const agents={};const pickables=[];
 function makeAgent(name){
  const col=new THREE.Color(AG[name][1]),g=new THREE.Group();
  const body=new THREE.Mesh(new THREE.CapsuleGeometry(.55,.9,4,10),new THREE.MeshStandardMaterial({color:col,emissive:col,emissiveIntensity:.5,roughness:.4}));body.position.y=1.15;g.add(body);
  const head=new THREE.Mesh(new THREE.SphereGeometry(.5,16,12),new THREE.MeshStandardMaterial({color:0xfff1e0,emissive:0x443322,emissiveIntensity:.3}));head.position.y=2.3;g.add(head);
  const ring=new THREE.Mesh(new THREE.TorusGeometry(.9,.07,6,24),new THREE.MeshBasicMaterial({color:col}));ring.rotation.x=Math.PI/2;ring.position.y=.1;g.add(ring);
- g.position.set(0,0,0);scene.add(g);
+ g.position.set(0,0,0);scene.add(g);body.userData.agent=name;head.userData.agent=name;pickables.push(body,head);
  const a={name,g,body,head,tgt:new THREE.Vector3(),phase:Math.random()*6,speak:0,tag:mkLabel('tag',`<span style="color:${AG[name][1]}">${AG[name][0]}</span>`),bubble:null,bt:0,q:[]};
  agents[name]=a;return a;
 }
@@ -203,7 +232,7 @@ const deskLab=mkLabel('sign','THE DESK<small>quant · trader · skeptic · risk 
 
 // ---------- buildings (strategies) ----------
 const bldg={};   // id -> {mesh,label,target}
-const pickables=[];
+
 const boxGeo=new THREE.BoxGeometry(1,1,1);
 function slotPos(st,k,promoted,pi){
  if(promoted){const a=pi*(6.283/12)+.2,r=15.5+(pi%2)*3.2;return new THREE.Vector3(Math.cos(a)*r,0,Math.sin(a)*r)}
@@ -223,7 +252,7 @@ function removeBuilding(id){const b=bldg[id];if(!b)return;scene.remove(b.m);cons
 
 // ---------- picking ----------
 const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();
-function pick(e){mouse.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(mouse,cam);const hit=ray.intersectObjects(pickables,false)[0];if(hit){sel=hit.object.userData.id;showDetail()}}
+function pick(e){mouse.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(mouse,cam);const hit=ray.intersectObjects(pickables,false)[0];if(hit){if(hit.object.userData.agent){showTeam(hit.object.userData.agent)}else{sel=hit.object.userData.id;showDetail()}}}
 
 // ---------- state ----------
 let S=null,sel=null,lastOk=0,feedFilter='all',seenT=0,first=true;
@@ -291,6 +320,7 @@ function applyState(){
  document.getElementById('ticker').innerHTML=`<span class="pos">PASS</span> ${esc(ok?ok.text:'-')} &nbsp; <span class="neg">FAIL</span> ${esc(rj?rj.text:'-')}`;
  renderFeed(L);
  if(sel)showDetail(true);
+ if(document.getElementById('team').style.display==='block')showTeam(teamFocus);
  first=false;
 }
 function renderFeed(L){
@@ -308,6 +338,18 @@ function line(c,v,col){const dpr=devicePixelRatio||1,w=c.clientWidth||300,h=90;c
  if(v.length<2){x.fillStyle='#9a92cf';x.font='12px system-ui';x.fillText('No fresh-bar curve yet.',6,20);return}
  let lo=Math.min(...v,1),hi=Math.max(...v,1);if(hi-lo<1e-6){hi+=.01;lo-=.01}const X=i=>4+(w-8)*i/(v.length-1),Y=y=>h-4-(h-8)*(y-lo)/(hi-lo);
  x.strokeStyle='#3a2f7a';x.beginPath();x.moveTo(4,Y(1));x.lineTo(w-4,Y(1));x.stroke();x.strokeStyle=col;x.lineWidth=1.6;x.beginPath();v.forEach((y,i)=>x[i?'lineTo':'moveTo'](X(i),Y(y)));x.stroke()}
+let teamFocus=null;
+function showTeam(focus){
+ teamFocus=focus||null;const el=document.getElementById('team');if(!S){el.style.display='block';el.innerHTML='<span class="x" onclick="this.parentNode.style.display=\'none\'">close ✕</span>Waiting for the lab...';return}
+ const L=logsFlat(),pb=S.playbooks||{};
+ const card=n=>{const j=JOBS[n],lg=(S.logs[n]||[]),last=lg[lg.length-1];const when=last&&last.t?new Date(last.t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
+  return `<div class="ac ${focus===n?'hl':''}" id="ac_${n}"><div class="av" style="background:${AG[n][1]}">${esc(AG[n][0].split(' ').map(w=>w[0]).join('').slice(0,2))}</div><div style="min-width:0"><b style="color:${AG[n][1]}">${AG[n][0]}</b><span class="role">${j[0]} · works at ${j[2]} · ${lg.length} actions logged</span><p>${j[1]}</p>${last?`<div class="now"><span class="dim">Latest (${esc(last.d)} ${when}):</span> ${esc(last.text.slice(0,220))}</div>`:'<div class="now dim">Nothing yet.</div>'}${pb[n]&&pb[n].length?`<ul>${pb[n].map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div></div>`};
+ el.style.display='block';
+ el.innerHTML=`<span class="x" id="tx">close ✕</span><h2>The team and their jobs</h2><div class="sub">${S.agenda?'Desk agenda: '+esc(S.agenda):'Everyone works on one goal: find strategies that survive every test and keep working on new data.'}</div>`+GROUPS.map(([g,ns])=>`<div class="grp">${g}</div>`+ns.map(card).join('')).join('');
+ document.getElementById('tx').onclick=()=>{el.style.display='none';teamFocus=null};
+ const h=document.getElementById('ac_'+focus);if(h)h.scrollIntoView({block:'center'});
+}
+document.getElementById('teambtn').onclick=()=>{const el=document.getElementById('team');if(el.style.display==='block'){el.style.display='none'}else showTeam()};
 function showDetail(refresh){
  const s=S&&S.strategies.find(x=>x.id===sel),d=document.getElementById('detail');if(!s){d.style.display='none';return}
  d.style.display='block';const f=s.fwd&&s.fwd.n?s.fwd:null;
