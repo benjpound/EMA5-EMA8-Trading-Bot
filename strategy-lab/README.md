@@ -56,3 +56,36 @@ Files: `lab/core.py` (strategies and backtest), `lab/lab.py` (agents), `lab/brok
 Result of 3 seeds each way (about 36,000 backtests per run): evolution gave about 2x the promotions per backtest, but
 promoted strategies returned about 0.8% a year (Sharpe 0.2) against 10.7% (Sharpe 0.70) for buying and holding the S&P 500,
 and backtests overstated real out-of-sample Sharpe by about 1.15 in both arms.
+
+## The debate desk (always evolving)
+
+With `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`) set, every run loops for `SESSION_MINUTES` (default 20): a research batch, then a **debate**, then
+repeat. The agents are Claude personas with their own skills (edit `agents/*.md` to change how they behave):
+
+| Agent | Job |
+|---|---|
+| Quant Researcher | proposes 4-5 hypotheses with a stated mechanism, defends and revises them |
+| Trader | attacks execution: turnover, costs, whipsaw, regime dependence |
+| Skeptic | assumes overfit; names the exact weakness and the test that would expose it |
+| Risk Manager | drawdown, concentration, correlation with promoted strategies |
+| Portfolio Manager (chair) | rules on each idea, rejects duplicates of the graveyard, sets the next research agenda |
+| Coach | after promotions and retirements, turns each agent's reflection into short heuristics |
+
+Debate flow: propose, critique (three critics), revise or drop, chair rules. Approved ideas are queued like any other
+idea and still face the Backtester, Critic, Risk Officer and 40 real days of forward test. An LLM can steer the search
+but cannot bypass the gates. The heuristics the Coach writes are stored in the state and appended to each agent's prompt,
+so the desk's judgment changes as outcomes arrive. Transcripts and playbooks are in `reports/debates.md`.
+
+**Powered by your Claude subscription (no API key).** On a computer with Claude Code installed, run `claude setup-token`
+once, copy the long-lived token it prints, and add it as the repository secret `CLAUDE_CODE_OAUTH_TOKEN`. The workflow then
+installs the Claude Code CLI and the debates draw on your subscription usage (and extra usage, if you have it switched on).
+If the subscription's usage limit is hit, the desk logs it, skips debates for the rest of that run, and tries again next run;
+backtesting, forward tests and trading carry on. `ANTHROPIC_API_KEY` still works as a fallback but is billed per use, and the
+token wins when both are set.
+
+**Heads up.** Subscription limits are shared with everything else you do on Claude, so the desk can use up your allowance and
+leave less for normal chats until the window resets. Lower `SESSION_MINUTES` (repository variable) if that bites. GitHub
+Actions gives private repos 2,000 free minutes a month; the default schedule uses about 2,400, so expect a few dollars of overage.
+
+**Honest limit.** More debate does not create an edge that is not in the data. In the historical replay, evolution made the
+search more efficient but did not beat buy and hold. The desk will iterate forever; the forward test decides what survives.

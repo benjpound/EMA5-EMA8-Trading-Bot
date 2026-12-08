@@ -6,7 +6,7 @@ import os
 import sys
 import time
 
-from . import core, data as datamod, lab as labmod, llm
+from . import core, data as datamod, debate, lab as labmod, llm
 from .broker import Broker, plan_orders, targets
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,18 +64,27 @@ def main():
         if new_bars or S["runs"] == 1:
             lab.forward_update()
             S["meta"]["last_date"] = d["dates"][-1]
-        key = os.environ.get("ANTHROPIC_API_KEY")
-        last_ask = S["meta"].get("last_claude")
-        due = last_ask is None or (datetime.date.fromisoformat(d["dates"][-1]) - datetime.date.fromisoformat(last_ask)).days >= cfg.get("claude_every_days", 3)
-        if key and due and len(S["strategies"]) > 40:
-            try:
-                lab.log("researcher", "Reading the Archivist's lessons and drafting hypotheses.")
-                lab.submit_ideas(llm.ask(lab.researcher_prompt(), key, cfg.get("claude_model", "claude-sonnet-5-5")))
-                S["meta"]["last_claude"] = d["dates"][-1]
-            except Exception as e:  # never let the optional agent break the run
-                lab.log("researcher", f"Claude call failed: {type(e).__name__}", "bad")
-        lab.research(cfg.get("research_batch", 250))
-        lab.review()
+        key, token = os.environ.get("ANTHROPIC_API_KEY"), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
+        if token:  # prefer the subscription: no billed API usage
+            chat, via = llm.make_cli_chat(cfg.get("claude_cli_model", "sonnet")), "Claude subscription"
+        elif key:
+            chat, via = llm.make_chat(key, cfg.get("claude_model", "claude-sonnet-5-5")), "Anthropic API key"
+        else:
+            chat, via = None, None
+        minutes = float(os.environ.get("SESSION_MINUTES", cfg.get("session_minutes", 20)))
+        t_end = time.time() + minutes * 60
+        loops = 0
+        while True:
+            loops += 1
+            lab.research(cfg.get("research_batch", 250))
+            if chat and debate.run_session(lab, chat, cfg) == "LIMIT":
+                chat = None
+            lab.review()
+            save_json(a.state, S)  # checkpoint after every loop
+            if a.source == "synthetic" or not chat or time.time() >= t_end:
+                break
+        print(f"{loops} research loops; debates {'via ' + via if via else 'off (no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)'}"
+              + ("; usage limit hit" if S["meta"].get("limit_hit") == lab.today else ""))
 
     if a.mode in ("all", "trade"):
         if new_bars and a.mode == "trade":
@@ -150,6 +159,8 @@ def write_report(lab, S, cfg):
     L += ["", "## Top rejection reasons", ""] + [f"- {k}: {v}" for k, v in sorted(S["reasons"].items(), key=lambda kv: -kv[1])[:6]]
     with open(os.path.join(ROOT, "reports", "latest.md"), "w") as f:
         f.write("\n".join(L) + "\n")
+    with open(os.path.join(ROOT, "reports", "debates.md"), "w") as f:
+        f.write(debate.render_markdown(S) + "\n")
 
 
 if __name__ == "__main__":
