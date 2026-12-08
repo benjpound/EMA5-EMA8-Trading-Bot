@@ -131,3 +131,42 @@ class Debate(unittest.TestCase):
             raise RuntimeError("down")
         self.assertIsNone(debate.run_session(lab, boom, {}))
         self.assertEqual(len(S["strategies"]), 0)
+
+
+class CliChat(unittest.TestCase):
+    def _fake_claude(self, script):
+        import stat, tempfile
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "claude")
+        open(p, "w").write("#!/bin/sh\n" + script + "\n")
+        os.chmod(p, os.stat(p).st_mode | stat.S_IEXEC)
+        return d
+
+    def test_cli_chat_roundtrip_and_flags(self):
+        from lab import llm
+        d = self._fake_claude('echo "ARGS: $@" ; cat > /dev/null')
+        old = os.environ["PATH"]
+        os.environ["PATH"] = d + ":" + old
+        os.environ["ANTHROPIC_API_KEY"] = "should-not-leak"
+        try:
+            out = llm.make_cli_chat("sonnet")("be a quant", "hello")
+        finally:
+            os.environ["PATH"] = old
+            del os.environ["ANTHROPIC_API_KEY"]
+        for flag in ("-p", "--model sonnet", "--system-prompt be a quant", "--tools", "--no-session-persistence"):
+            self.assertIn(flag, out)
+
+    def test_usage_limit_stops_the_session(self):
+        from lab import llm, debate
+        d = self._fake_claude('echo "Claude usage limit reached. Resets at 5pm" >&2; exit 1')
+        old = os.environ["PATH"]
+        os.environ["PATH"] = d + ":" + old
+        try:
+            chat = llm.make_cli_chat("sonnet")
+            dd = data.synthetic(SYMS, 1500, 5)
+            S = labmod.new_state(SYMS, dd["dates"], {})
+            lab = labmod.Lab(S, dd, {}, seed=1)
+            self.assertEqual(debate.run_session(lab, chat, {}), "LIMIT")
+            self.assertIn("limit_hit", S["meta"])
+        finally:
+            os.environ["PATH"] = old

@@ -1,10 +1,48 @@
 """Claude API access for the debate desk. Skipped entirely when ANTHROPIC_API_KEY is unset."""
 import json
+import os
+import shutil
+import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
 
 URL = "https://api.anthropic.com/v1/messages"
+
+
+class LimitReached(Exception):
+    """The Claude subscription's usage limit (or the API rate limit) was hit. Stop asking until it resets."""
+
+
+def make_cli_chat(model="sonnet", timeout=300):
+    """chat(system, user) -> text, through the Claude Code CLI so it draws on a Claude *subscription*
+    (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`) instead of a billed API key. No tools, no session saved."""
+    exe = shutil.which("claude") or "claude"
+    cwd = tempfile.mkdtemp(prefix="lab-chat-")
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}  # an API key would take precedence over the token
+
+    def chat(system, user):
+        cmd = [exe, "-p", "--model", model, "--system-prompt", system, "--tools", "", "--no-session-persistence"]
+        for attempt in range(2):
+            try:
+                r = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
+            except subprocess.TimeoutExpired:
+                if attempt == 0:
+                    continue
+                raise RuntimeError("claude CLI timed out")
+            if r.returncode == 0 and r.stdout.strip():
+                out = r.stdout.strip()
+                if "usage limit" in out.lower()[:200] and len(out) < 300:
+                    raise LimitReached(out[:200])
+                return out
+            msg = (r.stderr + r.stdout).lower()
+            if any(w in msg for w in ("usage limit", "rate limit", "limit reached", "429", "quota", "credit balance")):
+                raise LimitReached((r.stderr or r.stdout)[:200])
+            if attempt == 0:
+                time.sleep(8)
+        raise RuntimeError(f"claude CLI failed (exit {r.returncode}): {(r.stderr or r.stdout)[:150]}")
+    return chat
 
 
 def make_chat(key, model, max_tokens=2000):
@@ -22,6 +60,8 @@ def make_chat(key, model, max_tokens=2000):
                 if e.code in (429, 500, 502, 503, 529) and attempt < 3:
                     time.sleep(5 * (attempt + 1) ** 2)
                     continue
+                if e.code == 429 or e.code == 402:
+                    raise LimitReached(f"HTTP {e.code}")
                 raise
     return chat
 

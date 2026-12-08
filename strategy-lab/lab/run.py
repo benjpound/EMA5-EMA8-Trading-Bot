@@ -64,21 +64,27 @@ def main():
         if new_bars or S["runs"] == 1:
             lab.forward_update()
             S["meta"]["last_date"] = d["dates"][-1]
-        key = os.environ.get("ANTHROPIC_API_KEY")
-        chat = llm.make_chat(key, cfg.get("claude_model", "claude-sonnet-5-5")) if key else None
+        key, token = os.environ.get("ANTHROPIC_API_KEY"), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
+        if token:  # prefer the subscription: no billed API usage
+            chat, via = llm.make_cli_chat(cfg.get("claude_cli_model", "sonnet")), "Claude subscription"
+        elif key:
+            chat, via = llm.make_chat(key, cfg.get("claude_model", "claude-sonnet-5-5")), "Anthropic API key"
+        else:
+            chat, via = None, None
         minutes = float(os.environ.get("SESSION_MINUTES", cfg.get("session_minutes", 20)))
         t_end = time.time() + minutes * 60
         loops = 0
         while True:
             loops += 1
             lab.research(cfg.get("research_batch", 250))
-            if chat:
-                debate.run_session(lab, chat, cfg)
+            if chat and debate.run_session(lab, chat, cfg) == "LIMIT":
+                chat = None
             lab.review()
             save_json(a.state, S)  # checkpoint after every loop
-            if a.source == "synthetic" or not chat and loops >= 1 or time.time() >= t_end:
+            if a.source == "synthetic" or not chat or time.time() >= t_end:
                 break
-        print(f"{loops} research loops{' with debates' if chat else ' (no ANTHROPIC_API_KEY: debates off)'}")
+        print(f"{loops} research loops; debates {'via ' + via if via else 'off (no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)'}"
+              + ("; usage limit hit" if S["meta"].get("limit_hit") == lab.today else ""))
 
     if a.mode in ("all", "trade"):
         if new_bars and a.mode == "trade":

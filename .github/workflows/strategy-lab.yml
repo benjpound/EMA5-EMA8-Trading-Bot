@@ -17,6 +17,8 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    env:
+      HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
     defaults:
       run:
         working-directory: strategy-lab
@@ -25,11 +27,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        if: env.HAS_OAUTH == 'true'
+        with:
+          node-version: "20"
+      - name: Install Claude Code CLI (for debates on your Claude subscription)
+        if: env.HAS_OAUTH == 'true'
+        run: npm install -g @anthropic-ai/claude-code
       - name: Run the lab
         env:
           ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
           ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           TRADE_ENABLED: ${{ vars.TRADE_ENABLED }}
           SESSION_MINUTES: ${{ vars.SESSION_MINUTES || '20' }}
           MODE: ${{ github.event.schedule == '15 3,9,15 * * *' && 'research' || (github.event.inputs.mode || 'all') }}

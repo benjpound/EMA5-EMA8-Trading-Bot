@@ -11,7 +11,7 @@ import os
 import time
 
 from .core import FAMS, FNAME, SPEC
-from .llm import extract_json
+from .llm import LimitReached, extract_json
 
 AGENT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents")
 
@@ -84,6 +84,8 @@ def _ask(lab, chat, agent, user, expect):
     """One persona turn. Returns parsed JSON of the expected type, or None. Logs the turn."""
     try:
         reply = chat(system_prompt(lab, agent), user)
+    except LimitReached:
+        raise
     except Exception as e:
         lab.log(agent, f"API error: {type(e).__name__}", "bad")
         return None
@@ -214,6 +216,10 @@ def run_session(lab, chat, cfg, deadline=None):
         d = propose_debate(lab, chat, rounds=cfg.get("debate_rounds", 1))
         reflect(lab, chat)
         return d
+    except LimitReached as e:
+        lab.log("chair", f"Usage limit reached ({str(e)[:80]}). Debates stop for this run and resume next run.", "bad")
+        lab.S["meta"]["limit_hit"] = lab.today
+        return "LIMIT"
     except Exception as e:
         lab.log("chair", f"Debate failed: {type(e).__name__}: {str(e)[:100]}", "bad")
         return None
