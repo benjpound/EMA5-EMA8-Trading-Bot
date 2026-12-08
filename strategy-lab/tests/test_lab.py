@@ -22,7 +22,7 @@ class T(unittest.TestCase):
         d = data.synthetic(SYMS, 700, 2)
         g = core.rand_genome("sma", 4, random.Random(3))
         r = core.run(g, d["closes"]["A"], 100, 700, 0.0005)
-        self.assertIn(r["next"], (-1, 0, 1))
+        self.assertTrue(-1.5 <= r["next"] <= 1.5)
 
     def test_pipeline_end_to_end(self):
         """Simulates the scheduled job: days pass, bars arrive, the lab advances, state survives a JSON round trip."""

@@ -105,7 +105,7 @@ def _ask(lab, chat, agent, user, expect):
 
 def _idea_line(i, o):
     p = ", ".join(f"{k}={v}" for k, v in (o.get("p") or {}).items())
-    return f"[{i}] {o.get('fam')} sym={o.get('sym')} {p} sl={o.get('sl')} tp={o.get('tp')} short={o.get('short')} :: {str(o.get('hypothesis', ''))[:150]}"
+    return f"[{i}] {o.get('fam')} sym={o.get('sym')} {p} sl={o.get('sl')} tp={o.get('tp')} short={o.get('short')} tf={o.get('tf', 0)} vt={o.get('vt', 0)} :: {str(o.get('hypothesis', ''))[:150]}"
 
 
 def propose_debate(lab, chat, rounds=1):
@@ -118,7 +118,7 @@ def propose_debate(lab, chat, rounds=1):
         lab.log(agent, text, "info")
 
     ideas = _ask(lab, chat, "quant", f"[TASK:propose]\n{ev}\n\nPropose 4 or 5 new candidate strategies as hypotheses. Mix families and symbols; follow the desk agenda. Return a JSON array of objects: "
-                 '{"fam":string,"p":{...exactly the family params},"sl":number,"tp":number,"short":boolean,"sym":integer,"hypothesis":string (at most 150 chars: the mechanism and why it should work now)}.', list)
+                 '{"fam":string,"p":{...exactly the family params},"sl":number,"tp":number,"short":boolean,"sym":integer,"tf":0 or 1 (optional: trend filter, long only above the 200-day average and short only below),"vt":0, 8, 12 or 16 (optional: volatility target in % a year; sizes the position down when markets are wild),"hypothesis":string (at most 150 chars: the mechanism and why it should work now)}.', list)
     ideas = [o for o in (ideas or []) if isinstance(o, dict) and lab.validate_idea(o)][:5]
     if not ideas:
         return None

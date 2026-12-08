@@ -10,7 +10,7 @@ from . import core
 from .core import FAMS, FNAME, SPEC, label, near
 
 AGENTS = ["scout", "hunter", "evolver", "researcher", "backtester", "critic", "risk", "forward", "brain", "quant", "trader", "skeptic", "riskmgr", "chair", "coach"]
-DEFAULTS = {"fee_bps": 5, "fwd_bars": 40, "max_forward": 10, "max_promoted": 12, "research_batch": 250,
+DEFAULTS = {"fee_bps": 5, "fwd_bars": 120, "max_forward": 10, "max_promoted": 12, "research_batch": 250,
             "min_train_trades": 15, "evolve": True, "gate_sharpe": 0.5, "critic_oos_sharpe": 0.25, "stale_graveyard": 300}
 
 
@@ -44,6 +44,7 @@ class Lab:
         self.today = self.dates[-1]
         self.by_id = {s["id"]: s for s in state["strategies"]}
         self.news = data.get("news")  # {symbol: z-series aligned to dates} or None
+        self._rc = {}  # cached return series of active strategies for the portfolio check (one Lab per bar set)
         self.lock = threading.RLock()
         self.save = None  # set by the runner: a function that writes the state file, so the UI sees work live
         self._saved_at = 0.0
@@ -207,7 +208,7 @@ class Lab:
                 return None
             p = {k: float(o["p"][k]) for k in SPEC[fam]}
             return core.fix({"fam": fam, "p": p, "sl": float(o.get("sl", 3)), "tp": max(0.0, float(o.get("tp", 0))),
-                             "short": bool(o.get("short", False)), "nf": int(o.get("nf", 0) or 0) if self.news else 0,
+                             "short": bool(o.get("short", False)), "tf": int(bool(o.get("tf"))), "vt": o.get("vt", 0), "nf": int(o.get("nf", 0) or 0) if self.news else 0,
                              "sym": int(clamp_int(o.get("sym", 0), 0, len(self.symbols) - 1))}, self.rng)
         except Exception:
             return None
@@ -308,6 +309,49 @@ class Lab:
         self.journal(s, f"Survived the Critic: holdout {oos['sharpe']:.2f}, jitter {med:.2f}, costs {hc['sharpe']:.2f}.")
         self.log("critic", f"{s['id']} survived all three challenges.", "ok")
 
+    def portfolio_fit(self, s, act):
+        """The portfolio question: does this make the book better? Returns a reason to refuse, or None.
+        (1) Over training and holdout it must be close to uncorrelated with the strategies already running.
+        (2) Against simply holding its own symbol it must add something: a better Sharpe in a 50/50 blend, or a
+            positive Sharpe with less than half the drawdown. A strategy that only dilutes returns is refused."""
+        try:
+            a, b = self.warm, self.hold_end
+            r = self.ev(s, a, b)["rets"]
+            c = self.c[s["sym"]]
+            bh = [c[i] / c[i - 1] - 1 for i in range(max(a, 1), b)]
+            if len(r) != len(bh) or len(r) < 100:
+                return None
+            def sh(x):
+                m = sum(x) / len(x)
+                v = sum((y - m) ** 2 for y in x) / max(1, len(x) - 1)
+                return m / math.sqrt(v) * math.sqrt(252) if v > 1e-14 else 0.0
+            def dd(x):
+                e = pk = 1.0
+                d = 0.0
+                for y in x:
+                    e *= 1 + y
+                    pk = max(pk, e)
+                    d = max(d, 1 - e / pk)
+                return d
+            def corr(x, y):
+                mx, my = sum(x) / len(x), sum(y) / len(y)
+                sx = math.sqrt(sum((p - mx) ** 2 for p in x))
+                sy = math.sqrt(sum((q - my) ** 2 for q in y))
+                return sum((p - mx) * (q - my) for p, q in zip(x, y)) / (sx * sy) if sx > 0 and sy > 0 else 0.0
+            for o in act:
+                key = (o["id"], a, b)
+                if key not in self._rc:
+                    self._rc[key] = self.ev(o, a, b)["rets"]
+                ro = self._rc[key]
+                if len(ro) == len(r) and abs(corr(r, ro)) > 0.85:
+                    return f"returns {corr(r, ro):+.2f} correlated with {o['id']}"
+            blend = [0.5 * x + 0.5 * y for x, y in zip(r, bh)]
+            if sh(blend) >= sh(bh) or (sh(r) > 0.3 and dd(r) < 0.5 * dd(bh)):
+                return None
+            return f"50/50 blend with holding {self.symbols[s['sym']]} gives Sharpe {sh(blend):.2f} vs {sh(bh):.2f}, drawdown {dd(r):.0%} vs {dd(bh):.0%}"
+        except Exception:
+            return None
+
     def risk(self, s):
         self.activity("risk", f"portfolio check on {s['id']} ({self.lab_label(s)}): crowding and drawdown")
         act = self.active()
@@ -315,6 +359,10 @@ class Lab:
         if dup:
             self.log("risk", f"{s['id']} crowds {dup['id']}.", "bad")
             return self.reject(s, "risk", f"crowded: near-identical to {dup['id']}", "crowding")
+        why = self.portfolio_fit(s, act)
+        if why:
+            self.log("risk", f"{s['id']} does not improve the portfolio: {why}.", "bad")
+            return self.reject(s, "risk", f"does not improve the portfolio: {why}", "adds nothing to the portfolio")
         if s["is"]["dd"] > 0.30 or s["oos"]["dd"] > 0.20:
             self.log("risk", f"{s['id']} drawdown too deep.", "bad")
             return self.reject(s, "risk", f"drawdown too deep ({s['is']['dd']:.1%} / {s['oos']['dd']:.1%})", "drawdown too deep")
