@@ -28,21 +28,28 @@ def save_json(p, obj):
     os.replace(tmp, p)
 
 
-def get_data(cfg, source):
+def get_data(cfg, source, S=None, a=None):
+    if source == "history":
+        full = datamod.history()
+        pos = (S or {}).get("meta", {}).get("replay_pos", a.replay_start if a else 2500)
+        return datamod.view(full, min(pos, len(full["dates"]))), full
     if source == "synthetic":
-        return datamod.synthetic(cfg["symbols"], int(os.environ.get("SYN_BARS", 1500)), 5)
+        return datamod.synthetic(cfg["symbols"], int(os.environ.get("SYN_BARS", 1500)), 5), None
     key, sec = os.environ.get("ALPACA_KEY"), os.environ.get("ALPACA_SECRET")
     if not (key and sec):
         sys.exit("ALPACA_KEY and ALPACA_SECRET must be set (as GitHub Actions secrets).")
     now = datetime.datetime.now(datetime.timezone.utc)
     end = (now.date() if now.hour >= 22 else now.date() - datetime.timedelta(days=1)).isoformat()  # never use a partial bar
-    return datamod.fetch_alpaca(cfg["symbols"], cfg["history_start"], end, key, sec)
+    return datamod.fetch_alpaca(cfg["symbols"], cfg["history_start"], end, key, sec), None
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", default="all", choices=["all", "research", "trade"])
-    ap.add_argument("--source", default="alpaca", choices=["alpaca", "synthetic"])
+    ap.add_argument("--source", default="alpaca", choices=["alpaca", "synthetic", "history"],
+                    help="alpaca = live prices (needs keys); history = replay real 1999-2018 prices, no keys; synthetic = fake data for tests")
+    ap.add_argument("--replay-start", type=int, default=2500, help="history mode: bars the lab starts with (default 2500, about Dec 2008)")
+    ap.add_argument("--replay-step", type=int, default=5, help="history mode: new bars revealed after each research loop")
     ap.add_argument("--state", default=STATE)
     ap.add_argument("--claude-cli", action="store_true", help="debate through the locally installed, logged-in Claude Code CLI (no token needed)")
     ap.add_argument("--forever", action="store_true", help="keep running: one session, sleep, repeat. Ctrl+C or a PAUSE file stops it")
@@ -74,8 +81,19 @@ def main():
             print(f"session failed ({type(e).__name__}: {str(e)[:150]}); will retry", flush=True)
         if a.max_runs and n >= a.max_runs:
             return
-        time.sleep(a.sleep_minutes * 60)
+        if _replay_done(a):
+            print("Replay finished: all history has been revealed. Open the dashboard or reports/latest.md for the results.")
+            if a.dashboard:
+                while True:
+                    time.sleep(3600)
+            return
+        time.sleep((0.05 if a.source == "history" else a.sleep_minutes) * 60)
     print("PAUSE file present: stopping.")
+
+
+def _replay_done(a):
+    S = load_json(a.state) or {}
+    return bool(S.get("meta", {}).get("replay_done"))
 
 
 def run_once(a):
@@ -83,13 +101,18 @@ def run_once(a):
     if os.path.exists(os.path.join(ROOT, "PAUSE")):
         print("PAUSE file present: doing nothing.")
         return
-    d = get_data(cfg, a.source)
     S = load_json(a.state)
+    d, full = get_data(cfg, a.source, S, a)
+    symbols = list(d["closes"])
     if S is None:
-        S = labmod.new_state(cfg["symbols"], d["dates"], cfg)
-        print(f"New lab. Train ends {S['meta']['train_end']}, holdout ends {S['meta']['hold_end']}.")
-    if S["meta"]["symbols"] != cfg["symbols"]:
-        sys.exit("config.json symbols changed since the state was created. Delete state/state.json to start over.")
+        S = labmod.new_state(symbols, d["dates"], cfg)
+        S["meta"]["source"] = a.source
+        if full:
+            S["meta"]["replay_pos"] = len(d["dates"])
+        print(f"New lab on {a.source} data. Train ends {S['meta']['train_end']}, holdout ends {S['meta']['hold_end']}.")
+    if S["meta"].get("source", a.source) != a.source or S["meta"]["symbols"] != symbols:
+        sys.exit(f"state/state.json was made with different data ({S['meta'].get('source')}: {S['meta']['symbols']}). "
+                 f"Delete state\\state.json (or pass --state another.json) to start over with {a.source}.")
     lab = labmod.Lab(S, d, cfg, seed=int(time.time()) % 2**31)
     new_bars = d["dates"][-1] != S["meta"]["last_date"]
     S["runs"] += 1
@@ -108,19 +131,32 @@ def run_once(a):
         minutes = float(os.environ.get("SESSION_MINUTES", cfg.get("session_minutes", 20)))
         t_end = time.time() + minutes * 60
         loops = 0
+        finished = False
         while True:
             loops += 1
             lab.research(cfg.get("research_batch", 250))
             if chat and debate.run_session(lab, chat, cfg) == "LIMIT":
                 chat = None
             lab.review()
+            if full:  # history replay: the clock moves forward a few bars after every loop
+                pos = min(S["meta"]["replay_pos"] + a.replay_step, len(full["dates"]))
+                S["meta"]["replay_pos"] = pos
+                d = datamod.view(full, pos)
+                lab = labmod.Lab(S, d, cfg, seed=int(time.time() * 1000) % 2**31)
+                lab.forward_update()
+                S["meta"]["last_date"] = d["dates"][-1]
+                if pos >= len(full["dates"]):
+                    finished = True
+                    lab.log("brain", f"Replay finished at {d['dates'][-1]}: no more history to reveal.", "lesson")
             save_json(a.state, S)  # checkpoint after every loop
-            if a.source == "synthetic" or not chat or time.time() >= t_end:
+            if finished or a.source == "synthetic" or (not chat and not full) or time.time() >= t_end:
                 break
+        if finished:
+            S["meta"]["replay_done"] = True
         print(f"{loops} research loops; debates {'via ' + via if via else 'off (no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)'}"
               + ("; usage limit hit" if S["meta"].get("limit_hit") == lab.today else ""))
 
-    if a.mode in ("all", "trade"):
+    if a.mode in ("all", "trade") and a.source != "history":
         if new_bars and a.mode == "trade":
             lab.forward_update()
         do_trade(lab, cfg, S, d)

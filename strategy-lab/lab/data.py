@@ -81,3 +81,24 @@ def extend_synthetic(symbols, n_more, seed, base):
     import datetime
     full = synthetic(symbols, len(base["dates"]) + n_more, seed, end_date=datetime.date.fromisoformat(base["dates"][-1]).isoformat())
     return full
+
+
+def history(upto=None):
+    """Real old daily prices for S&P 500, Nasdaq and WTI crude (1999-2018). No account or key needed.
+    Needs:  pip install arch   (the package ships the price files). `upto` limits to the first N bars."""
+    try:
+        from arch.data import nasdaq, sp500, wti
+    except ImportError:
+        raise SystemExit("History mode needs one extra package:  python -m pip install arch")
+    raw = {"SP500": sp500.load()["Adj Close"], "NASDAQ": nasdaq.load()["Adj Close"]}
+    c = wti.load()["DCOILWTICO"]
+    raw["WTI"] = c[c > 0]
+    series = {k: {t.date().isoformat(): float(v) for t, v in x.dropna().items()} for k, x in raw.items()}
+    common = sorted(set.intersection(*(set(v) for v in series.values())))
+    full = {"dates": common, "closes": {k: [series[k][d] for d in common] for k in series}}
+    return full if upto is None else view(full, upto)
+
+
+def view(full, k):
+    """The first k bars of a dataset: all the lab is allowed to see at that point in a replay."""
+    return {"dates": full["dates"][:k], "closes": {s: c[:k] for s, c in full["closes"].items()}}
