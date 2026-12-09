@@ -40,6 +40,10 @@ def simulate(P, cash, W, lag=1, cost=COST, borrow=0.015, short_fee=0.005, min_tr
     pos = {P.index.get_loc(d) + lag: W.loc[d].fillna(0.0).values for d in W.index}
     n, w = len(P), np.zeros(len(cols))
     out, turn = np.zeros(n), np.zeros(n)
+    if 0 in pos:  # a decision on the very first day is traded at that close
+        w = pos[0].copy()
+        turn[0] = np.abs(w).sum()
+        out[0] = -turn[0] * cost
     for t in range(1, n):
         cw = 1.0 - w.sum()
         cr = c[t] if cw >= 0 else c[t] + borrow / 252
@@ -56,19 +60,19 @@ def simulate(P, cash, W, lag=1, cost=COST, borrow=0.015, short_fee=0.005, min_tr
     return pd.Series(out, P.index), pd.Series(turn, P.index)
 
 
-def stats(r, cash, a, b):
+def stats(r, cash, a, b, ppy=252):
     x, c = r[a:b], cash[a:b]
     x = x[x.index >= x.ne(0).idxmax()] if x.ne(0).any() else x  # start when the strategy starts
     c = c[x.index]
-    yrs = len(x) / 252
+    yrs = len(x) / ppy
     if yrs < 1:
         return None
     eq = (1 + x).cumprod()
     ex = (x - c).values
     sd = ex.std()
     yearly = (1 + x).groupby(x.index.year).prod() - 1
-    return {"cagr": eq.iloc[-1] ** (1 / yrs) - 1, "vol": x.std() * math.sqrt(252),
-            "sharpe": ex.mean() / sd * math.sqrt(252) if sd > 0 else 0.0,
+    return {"cagr": eq.iloc[-1] ** (1 / yrs) - 1, "vol": x.std() * math.sqrt(ppy),
+            "sharpe": ex.mean() / sd * math.sqrt(ppy) if sd > 0 else 0.0,
             "mdd": float((1 - eq / eq.cummax()).max()), "t": ex.mean() / sd * math.sqrt(len(ex)) if sd > 0 else 0.0,
             "psr": edge.psr(list(ex), 0.0), "ex": ex, "years": yrs, "pos_years": float((yearly > 0).mean()),
             "from": str(x.index[0].date())}
@@ -247,7 +251,7 @@ def fmt(s):
             f"t {s['t']:+.1f}  PSR {s['psr'] * 100:3.0f}%  up-years {s['pos_years'] * 100:3.0f}%")
 
 
-def alpha(r, cash, mkt, a, b):
+def alpha(r, cash, mkt, a, b, ppy=252):
     """Return above T-bills that the market (S&P) exposure does not explain: annual alpha, beta, t-stat (Newey-West, 5 lags)."""
     y = (r - cash)[a:b].values
     x = (mkt - cash)[a:b].values
@@ -261,4 +265,4 @@ def alpha(r, cash, mkt, a, b):
         g = (X[lag:] * e[lag:, None]).T @ (X[:-lag] * e[:-lag, None])
         S += (1 - lag / 6) * (g + g.T)
     se = np.sqrt(np.diag(XtX_inv @ S @ XtX_inv))
-    return coef[0] * 252, coef[1], coef[0] / se[0]
+    return coef[0] * ppy, coef[1], coef[0] / se[0]

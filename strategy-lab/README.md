@@ -190,3 +190,41 @@ The **core portfolio** (`lab/coreport.py`) mixes the six families that passed th
 `start-lab.bat` now replays **real ETF prices** (`--source etf`: SPY, QQQ, IWM, TLT, GLD, XLE, 2000 to yesterday) instead
 of the 1999-2018 indexes. The replay starts at 2013, so the lab's own search sees those years fresh. That run keeps its
 own state file (`state/etf_state.json`). Prices download once into `data/cache/` and refresh daily.
+
+## The crypto edge (the one strategy that passed)
+
+After the ETF study found nothing better than holding the S&P, `tools/edge_hunt.py` ran a second, **pre-registered**
+round. The rules, the pass test and the candidates were written down before anything ran. The test had four parts:
+
+* an edge over buy-and-hold with t of at least 2;
+* above the multiple-testing bar for every idea tried on the same years;
+* the same result on other markets;
+* still positive at double costs.
+
+The candidates were crypto trend, crypto momentum ranking, VIX roll-down (SVXY), pension-fund month-end rebalancing,
+pre-holiday days, sell-in-May, and leveraged trend. All seven failed. Crypto trend came closest on BTC (+21% a year
+over holding it, t 1.8).
+
+`tools/edge_hunt3.py` then took that rule **unchanged** to 22 coins it had never seen. It passed every part of the test:
+
+* about +51% a year over holding the same coins, t 3.8 (bar 2.39);
+* better on 21 of the 22 coins;
+* still passed at double costs;
+* positive in both halves of the period.
+
+The robustness checks in `reports/edge_hunt3_robustness.md` were positive in every universe and for every lookback.
+
+**Rule** (`lab/cryptotrend.py`, **Crypto edge** button in the city): split the crypto money equally across the 19 coins
+Alpaca can trade. Hold a coin while its price is above where it was 28 days ago, otherwise cash. Check daily.
+
+**The catch:** the edge is mostly sidestepping crashes.
+
+| | 2020 to today | 2023 to today |
+|---|---|---|
+| Trend rule, per year | +61% | +22% |
+| Holding the same coins, per year | +38% | +6.5% |
+| Worst drop, trend rule | 56% | 55% |
+| Worst drop, holding | 83% | 80% |
+| Edge (t) | 2.4 | 1.0, not yet statistically sure |
+
+Paper trade it before anything else.

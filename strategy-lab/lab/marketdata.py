@@ -84,6 +84,8 @@ def load_symbol(sym, max_age_h=20, offline=False):
         if os.path.exists(p):
             with open(p) as f:
                 return [(r[0],) + tuple(float(x) for x in r[1:]) for r in list(csv.reader(f))[1:]]
+        if offline:
+            raise FileNotFoundError(f"{sym} is not in the price cache (offline)")
     rows = fetch_yahoo(sym)
     os.makedirs(CACHE, exist_ok=True)
     with open(p, "w", newline="") as f:
@@ -99,6 +101,8 @@ def load_tbill(max_age_h=20, offline=False):
         if os.path.exists(p):
             with open(p) as f:
                 return [(r[0], float(r[1])) for r in list(csv.reader(f))[1:]]
+        if offline:
+            raise FileNotFoundError("T-bill rates are not in the cache (offline)")
     rows = fetch_tbill()
     os.makedirs(CACHE, exist_ok=True)
     with open(p, "w", newline="") as f:

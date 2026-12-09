@@ -3,3 +3,4 @@ __pycache__/
 *.tmp
 data/cache/
 state/core.json
+state/crypto.json

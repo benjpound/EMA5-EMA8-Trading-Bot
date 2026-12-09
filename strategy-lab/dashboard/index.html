@@ -107,6 +107,21 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
 #core .note{color:var(--mut);font-size:11px;margin:4px 0}
 @media(max-width:1100px){#core{inset:70px 12px 60px 12px}}
 #core .hold span{display:inline-block;margin:3px 8px 3px 0;padding:3px 8px;border:1px solid var(--line);border-radius:999px;font-size:12px}
+#cry{position:fixed;inset:70px 380px 60px 290px;background:rgba(10,6,32,.97);border:1px solid var(--line);border-radius:14px;padding:14px 16px;overflow:auto;display:none;backdrop-filter:blur(8px);z-index:7}
+#cry h2{margin:0 0 4px;font-size:16px}#cry .x{float:right;cursor:pointer;color:var(--mut)}
+#cry .form{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:8px 0;font-size:12px;color:var(--mut)}
+#cry input,#cry select{background:#14103a;color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:4px 6px;font:inherit;font-size:12px}
+#cry input[type=number]{width:70px}
+#cry table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+#cry th,#cry td{padding:4px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,.07)}
+#cry th:first-child,#cry td:first-child{text-align:left}#cry th{color:var(--mut);font-size:10px;text-transform:uppercase}
+#cry .ck{display:inline-block;margin:3px 10px 3px 0;font-size:12px}
+#cry .edge{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:12.5px}
+#cry canvas{width:100%;height:150px;display:block;margin:6px 0}
+#cry .note{color:var(--mut);font-size:11px;margin:4px 0}
+@media(max-width:1100px){#cry{inset:70px 12px 60px 12px}}
+#cry .hold span{display:inline-block;margin:3px 8px 3px 0;padding:3px 8px;border:1px solid var(--line);border-radius:999px;font-size:12px}
+#cry .on{color:#34d399;font-weight:600}#cry .off{color:var(--mut)}
 #err{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:var(--bg);z-index:9}
 @media(max-width:1100px){#feedbox{display:none}#ticker{right:12px}}
 </style>
@@ -124,6 +139,7 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
   <div class="kpi"><span>Vault P&amp;L</span><b id="k_book">-</b></div>
   <div class="sp"></div>
   <span class="chip" id="conn">connecting...</span><span class="chip" id="upd"></span>
+  <button class="btn" id="crybtn">Crypto edge</button>
   <button class="btn" id="corebtn">Core portfolio</button>
   <button class="btn" id="tstbtn">Test a strategy</button>
   <button class="btn" id="plbtn">P/L calculator</button>
@@ -137,6 +153,7 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
 <div id="pl"></div>
 <div id="tst"></div>
 <div id="core"></div>
+<div id="cry"></div>
 <div id="ticker">Waiting for the lab...</div>
 <div id="err"><div><h2>This view needs WebGL</h2><p>Your browser could not start 3D graphics.</p><a class="btn" href="/classic">Open the tables view instead</a></div></div>
 
@@ -516,6 +533,34 @@ function drawLines(c,series,marks){const dpr=devicePixelRatio||1,w=c.clientWidth
  const all=series.flatMap(s=>s[0]);const lo=Math.log(Math.min(...all)),hi=Math.log(Math.max(...all));const X=(i,n)=>4+(w-8)*i/(n-1),Y=v=>h-6-(h-12)*(Math.log(v)-lo)/(hi-lo||1);
  x.strokeStyle='#3a2f7a';x.setLineDash([4,4]);for(const m of marks){x.beginPath();x.moveTo(4+(w-8)*m,4);x.lineTo(4+(w-8)*m,h-4);x.stroke()}x.setLineDash([]);
  for(const [v,col] of series){x.strokeStyle=col;x.lineWidth=1.6;x.beginPath();v.forEach((y,i)=>x[i?'lineTo':'moveTo'](X(i,v.length),Y(y)));x.stroke()}}
+async function showCrypto(){
+ const el=document.getElementById('cry');el.style.display='block';
+ let r;try{r=await (await fetch('/api/crypto')).json()}catch(e){r={error:e.message}}
+ if(el.style.display!=='block')return;
+ const head='<span class="x" onclick="this.parentNode.style.display=\'none\'">✕</span><h2>Crypto edge: 28-day trend</h2>';
+ if(r.loading){el.innerHTML=head+'<div class="note">Downloading coin prices (first time only)…</div>';setTimeout(()=>{if(el.style.display==='block')showCrypto()},4000);return}
+ if(r.error){el.innerHTML=head+'<div class="neg">Could not build it: '+esc(r.error)+'</div><div class="note">It needs internet once to download prices from Yahoo Finance.</div>';return}
+ const T=r.table['2020-today'],R3=r.table['2023-today']||T;
+ const prow=(nm,x)=>`<tr><td>${nm}</td><td class="${cl(x.trend.cagr)}"><b>${pc(x.trend.cagr)}</b></td><td>${f2(x.trend.sharpe)}</td><td class="neg">${pc(x.trend.mdd)}</td><td class="${cl(x.hold.cagr)}">${pc(x.hold.cagr)}</td><td>${f2(x.hold.sharpe)}</td><td class="neg">${pc(x.hold.mdd)}</td><td class="${cl(x.alpha)}">${pc(x.alpha)}</td><td>${x.t.toFixed(1)}</td></tr>`;
+ el.innerHTML=head+`<div class="note">Split the crypto money equally across ${r.coins.length} coins Alpaca can trade. Hold a coin while its price is above where it was ${r.lookback} days ago, otherwise cash. Checked once a day; costs ${(r.cost*100).toFixed(2)}% per trade. Prices to ${r.asof}. Paper only.</div>
+ <div class="edge"><b>Why this one.</b> It is the only rule of 18 tested that passed the pre-registered edge test. On 22 coins it had never seen it beat holding them by about 51% a year (t 3.8, needed 2.4), on 21 of 22 coins, and still at double costs.
+ On the coins below since 2020: <b class="${cl(T.alpha)}">${pc(T.alpha)} a year</b> above what its market exposure explains (t ${T.t.toFixed(1)}).
+ <br><b>The catch.</b> The edge is mostly sidestepping crashes. It still fell ${pc(T.trend.mdd)} at worst, it lags in booms, and since 2023 the edge is smaller and not yet statistically sure (t ${R3.t.toFixed(1)}). Only put in money you could see halve.</div>
+ <canvas id="cry_cv"></canvas><div class="note"><span style="color:#34d399">━ trend rule</span> &nbsp; <span style="color:#9a92cf">━ buy and hold the same coins</span> &nbsp; log scale from 2020</div>
+ <table><tr><th>Period</th><th>Trend per year</th><th>Sharpe</th><th>Worst drop</th><th>Hold per year</th><th>Sharpe</th><th>Worst drop</th><th>Edge per year</th><th>t</th></tr>
+ ${prow('2020-today',T)}${prow('2023-today',R3)}
+ <tr><td>Since ${r.since}</td><td class="${cl(r.forward.trend)}">${pc(r.forward.trend)}</td><td></td><td></td><td class="${cl(r.forward.hold)}">${pc(r.forward.hold)}</td><td></td><td></td><td></td><td></td></tr></table>
+ <div class="note">"Since ${r.since}" is the clean forward test: nothing was chosen with those prices.</div>
+ <table><tr><th>Year</th>${r.years.map(y=>`<th>${y.year}</th>`).join('')}</tr>
+ <tr><td>Trend rule</td>${r.years.map(y=>`<td class="${cl(y.trend)}">${pc(y.trend)}</td>`).join('')}</tr>
+ <tr><td>Buy and hold</td>${r.years.map(y=>`<td class="${cl(y.hold)}">${pc(y.hold)}</td>`).join('')}</tr></table>
+ <h3 style="margin:10px 0 4px">What it holds now: ${pc(r.invested)} in coins, ${pc(1-r.invested)} in cash</h3>
+ <table><tr><th>Coin</th><th>Price</th><th>Last ${r.lookback} days</th><th>Rule says</th><th>Share</th></tr>
+ ${r.coins.map(c=>`<tr><td>${esc(c.alpaca)}</td><td>${c.price<1?c.price.toPrecision(3):c.price.toLocaleString(undefined,{maximumFractionDigits:2})}</td><td class="${cl(c.ret28)}">${pc(c.ret28)}</td><td class="${c.hold?'on':'off'}">${c.hold?'HOLD':'cash'}</td><td>${c.hold?pc(c.weight):'–'}</td></tr>`).join('')}</table>
+ <div class="note">Full tests: reports/edge_hunt.md, edge_hunt3.md, and tools/edge_hunt3_robustness.py.</div>`;
+ drawLines(document.getElementById('cry_cv'),[[r.curve.hold,'#9a92cf'],[r.curve.trend,'#34d399']],[]);
+}
+document.getElementById('crybtn').onclick=()=>{const el=document.getElementById('cry');if(el.style.display==='block')el.style.display='none';else showCrypto()};
 async function showCore(){
  const el=document.getElementById('core');el.style.display='block';
  let r;try{r=await (await fetch('/api/core')).json()}catch(e){r={error:e.message}}
