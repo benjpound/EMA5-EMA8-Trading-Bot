@@ -292,6 +292,27 @@ Results on the 19 Alpaca coins, 2018 to today:
   - return about 10 points a year lower.
 - **The test's simulator** matches `cryptotrend.pooled` exactly, on every day since 2014.
 
+## Round 5: day trading (no edge found)
+
+`tools/daytrade_research.py` was pre-registered (committed before it was run) and writes `reports/daytrade_research.md`.
+
+It tested five well-known day-trading rules on 13 ETFs (SPY, QQQ, IWM, DIA and 9 sector funds). Every rule is flat by the close and pays 0.03% per side.
+
+| Rule | Data | After costs, per day | Before costs | ETFs positive |
+|---|---|---|---|---|
+| Gap fade (open to close) | daily, 2013 to today | -2.2 bp (t -2.7) | -0.3 bp | 0/13 |
+| Yesterday's big move reverses | daily, 2013 to today | -0.6 bp (t -0.8) | +1.2 bp | 4/13 |
+| Intraday momentum, last half hour (Gao et al.) | hourly, 2024 to today | -6.2 bp (t -10.9) | -0.2 bp | 0/13 |
+| Opening-range breakout | hourly, 2024 to today | -3.9 bp (t -3.0) | +0.5 bp | 0/13 |
+| Session VWAP trend | hourly, 2024 to today | -12.7 bp (t -8.2) | +0.2 bp | 0/13 |
+
+**All five fail.** Before costs each one averages about zero, so ETF price moves within the day were close to
+unpredictable with these rules. Every round trip costs about 6 bp, so the more a rule trades, the more it loses.
+Running the rules the opposite way fails too.
+
+The lab now caches hourly bars (`marketdata.load_intraday`) and merges every download into the cache. Yahoo only serves
+about 3 years of hourly bars, so this history grows the longer the lab runs.
+
 ## Paper trading the crypto edge on Alpaca
 
 `lab/cryptobot.py` trades the crypto rule on an **Alpaca paper account**, which uses fake money. It only talks to
