@@ -41,11 +41,14 @@ def attach_news(d, cfg, items):
 
 
 def get_data(cfg, source, S=None, a=None):
-    if source == "history":
-        full = datamod.history()
+    if source in ("history", "etf"):
+        full = datamod.history() if source == "history" else datamod.etf_history(cfg["symbols"])
         if a is not None and a.news_csv:
             attach_news(full, cfg, newsmod.load_csv(a.news_csv))
-        pos = (S or {}).get("meta", {}).get("replay_pos", a.replay_start if a else 2500)
+        start = a.replay_start if a is not None and a.replay_start else None
+        if start is None:  # etf: start the replay at 2013, the first year the core-portfolio research never saw
+            start = next((i for i, d in enumerate(full["dates"]) if d >= "2013-01-01"), 2500) if source == "etf" else 2500
+        pos = (S or {}).get("meta", {}).get("replay_pos", start)
         return datamod.view(full, min(pos, len(full["dates"]))), full
     if source == "synthetic":
         return datamod.synthetic(cfg["symbols"], int(os.environ.get("SYN_BARS", 1500)), 5), None
@@ -69,9 +72,11 @@ def get_data(cfg, source, S=None, a=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", default="all", choices=["all", "research", "trade"])
-    ap.add_argument("--source", default="alpaca", choices=["alpaca", "synthetic", "history"],
-                    help="alpaca = live prices (needs keys); history = replay real 1999-2018 prices, no keys; synthetic = fake data for tests")
-    ap.add_argument("--replay-start", type=int, default=2500, help="history mode: bars the lab starts with (default 2500, about Dec 2008)")
+    ap.add_argument("--source", default="alpaca", choices=["alpaca", "synthetic", "history", "etf"],
+                    help="alpaca = live prices (needs keys); etf = replay real ETF prices 2000-yesterday (downloads once, no keys); "
+                         "history = replay 1999-2018 index prices, no keys; synthetic = fake data for tests")
+    ap.add_argument("--replay-start", type=int, default=None,
+                    help="replay modes: bars the lab starts with (history: 2500, about Dec 2008; etf: the first bar of 2013)")
     ap.add_argument("--replay-step", type=int, default=5, help="history mode: new bars revealed after each research loop")
     ap.add_argument("--state", default=STATE)
     ap.add_argument("--claude-cli", action="store_true", help="debate through the locally installed, logged-in Claude Code CLI (no token needed)")
@@ -112,7 +117,7 @@ def main():
                 while True:
                     time.sleep(3600)
             return
-        time.sleep((0.05 if a.source == "history" else a.sleep_minutes) * 60)
+        time.sleep((0.05 if a.source in ("history", "etf") else a.sleep_minutes) * 60)
     print("PAUSE file present: stopping.")
 
 
@@ -222,7 +227,7 @@ def run_once(a):
         print(f"{loops} research loops; debates {'via ' + via if via else 'off (no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)'}"
               + ("; usage limit hit" if S["meta"].get("limit_hit") == lab.today else ""))
 
-    if a.mode in ("all", "trade") and a.source != "history":
+    if a.mode in ("all", "trade") and a.source not in ("history", "etf"):
         if new_bars and a.mode == "trade":
             lab.forward_update()
         do_trade(lab, cfg, S, d)

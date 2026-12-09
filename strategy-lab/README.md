@@ -163,3 +163,30 @@ a synthetic self-test that shows the delay effect (it proves the plumbing, not t
   distinguishable from luck after N tries?", which is why most backtested edges (stat-arb included) vanish live.
 - City button **Test a strategy**: pick a preset or set any family and settings, and see training / holdout / 2009-2018
   results against buy and hold, every gate, and the luck-adjusted verdict.
+
+## The core portfolio (what to paper trade first)
+
+`tools/edge_research.py` tests ten well-known strategy families on real ETF prices (Yahoo total-return closes, older
+index funds before each ETF launched, T-bill rate from FRED). Everything is chosen on 1991-2012, then judged once on
+2013-today. Costs are 5 bp per side, trades happen at the next close, and idle cash earns T-bills. Full results are in
+`reports/edge_research.md`.
+
+What it found on the unseen years:
+
+* Several families made money reliably above cash: vol-managed S&P, risk parity with trend, and sector momentum.
+* None beat simply holding the S&P 500 after costs. That includes multi-asset trend, dual momentum, turn of month,
+  RSI(2) dips, option selling (the CBOE PutWrite index) and the overnight drift. Each family's edge over the S&P was
+  strong on 1991-2012 and faded afterwards.
+* Statistical arbitrage (sector pairs picked for cointegration on 1999-2012) made about 0%, and lost money at higher costs.
+
+The **core portfolio** (`lab/coreport.py`) mixes the six families that passed the 1991-2012 rules. On 2013-today it made
++6.0% a year with a 12% worst drop (S&P: +14.3%, 34% worst drop), and the chance its profit over cash is luck is about
+1%. It is a steadier way to own markets, not an edge over them. The **Core portfolio** button in the city shows:
+
+* its record in each period;
+* what it would hold today;
+* its forward record from the day you first opened it, which is the only fully clean test.
+
+`start-lab.bat` now replays **real ETF prices** (`--source etf`: SPY, QQQ, IWM, TLT, GLD, XLE, 2000 to yesterday) instead
+of the 1999-2018 indexes. The replay starts at 2013, so the lab's own search sees those years fresh. That run keeps its
+own state file (`state/etf_state.json`). Prices download once into `data/cache/` and refresh daily.

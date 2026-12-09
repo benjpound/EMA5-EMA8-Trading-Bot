@@ -7,6 +7,34 @@ import threading
 import webbrowser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CORE = {"t": 0.0, "body": None, "err": None, "busy": False}
+_CORE_LOCK = threading.Lock()
+
+
+def core_json(max_age=6 * 3600):
+    """The core portfolio report, recomputed in the background at most every 6 hours (first run downloads prices)."""
+    import json
+    import time
+
+    def work():
+        try:
+            from . import coreport
+            _CORE["body"] = json.dumps(coreport.compute()).encode()
+            _CORE["err"], _CORE["t"] = None, time.time()
+        except Exception as e:
+            _CORE["err"] = f"{type(e).__name__}: {e}"
+        finally:
+            _CORE["busy"] = False
+
+    with _CORE_LOCK:
+        if not _CORE["busy"] and (_CORE["body"] is None or time.time() - _CORE["t"] > max_age):
+            _CORE["busy"] = True
+            threading.Thread(target=work, daemon=True).start()
+    if _CORE["body"] is not None:
+        return _CORE["body"]
+    if _CORE["err"] and not _CORE["busy"]:
+        return json.dumps({"error": _CORE["err"]}).encode()
+    return b'{"loading": true}'
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -45,6 +73,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
             except Exception as e:
                 return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode(), "application/json")
+        if path == "/api/core":
+            return self._send(200, core_json(), "application/json")
         if path == "/api/state":
             try:
                 with open(self.state_path, "rb") as f:
@@ -63,6 +93,7 @@ def start(port=8765, open_browser=True, state_path=None, background=True):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{port}/"
     print(f"Dashboard: {url}", flush=True)
+    core_json()  # start fetching prices for the core portfolio now, so the panel is ready when opened
     if open_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     if background:
