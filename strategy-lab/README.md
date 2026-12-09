@@ -99,6 +99,7 @@ You need Python 3.10+ and, for debates, Claude Code installed and logged in (`np
     python3 -m lab.run --claude-cli --forever       # debates on your Claude login, repeats until you stop it
 
 - `--claude-cli` uses the `claude` command on your machine with your normal login, so no `setup-token` is needed.
+  If that sign-in expires, the lab stops with exit code 3 and `start-lab.bat` signs you in again (`py -m lab.login` does the same by hand), then restarts.
 - `--forever` runs a session, sleeps `--sleep-minutes` (default 30), and repeats. Press Ctrl+C or create a file named `PAUSE` in this folder to stop.
 - State is saved to `state/state.json` after every research loop, so stopping and restarting resumes where it left off. Reports are in `reports/`.
 - Orders go to the paper account only when `TRADE_ENABLED=true` is set in the environment.
@@ -162,3 +163,160 @@ a synthetic self-test that shows the delay effect (it proves the plumbing, not t
   distinguishable from luck after N tries?", which is why most backtested edges (stat-arb included) vanish live.
 - City button **Test a strategy**: pick a preset or set any family and settings, and see training / holdout / 2009-2018
   results against buy and hold, every gate, and the luck-adjusted verdict.
+
+## Strategy Studio (EMA, VWAP, heat maps, Monte Carlo)
+
+Click **✦ Strategy Studio** in the city's top bar, or open http://127.0.0.1:8765/studio while the lab is running.
+To open it on its own, run `python -m lab.serve`, then go to `/studio`.
+
+- **Backtest** any Yahoo symbol (SPY, QQQ, GLD, BTC-USD, ^GSPC, AAPL and so on) with four rules:
+  - EMA cross;
+  - price vs VWAP, with a band;
+  - EMA vs VWAP;
+  - VWAP snap-back, which buys a stretch below the VWAP.
+
+  Each rule runs long-or-cash or long-or-short, and orders fill at the next open or the next close. The page shows candles with the indicators and buy/sell marks, growth of $10,000 against buy & hold, and every trade.
+- **Walk-forward optimiser** (in the heat-map tab): every January it re-picks the best square using only the years before, then trades it for that year. It compares the result with your settings and with buy & hold. This shows what optimising would really have earned.
+- **Heat map**: every pair of settings is tested twice, on the training years (where you would pick) and on the unseen years after. The colours compare each setting with buy & hold in the same years. A real edge stays blue on the right-hand map. The luck check estimates how much the best of all those tries would stand out by chance alone, allowing for how alike neighbouring settings are. It then says whether the best training setting held up, faded, or could be luck.
+- **Monte Carlo** reshuffles the strategy's history in blocks of days, or reshuffles its trades. It shows:
+  - the spread of outcomes over the next years (a fan chart);
+  - the chance of a loss;
+  - bad-case and good-case values;
+  - worst-drop odds;
+  - how often it beats buy & hold given the same stretches of market.
+
+How the backtests are kept honest:
+- Signals only use closes up to the day they are made, and a browser test checks that changing future prices never changes past results.
+- Costs default to 5 bp per side for ETFs and stocks, and 30 bp for crypto.
+- Idle cash earns 0% and shorting has no borrow fee.
+
+VWAP on daily bars is a rolling volume-weighted average of the typical price ((high + low + close) / 3). Volume is now stored in the price cache, and older cache files are downloaded again the first time the Studio needs volume.
+
+## The core portfolio (what to paper trade first)
+
+`tools/edge_research.py` tests ten well-known strategy families on real ETF prices (Yahoo total-return closes, older
+index funds before each ETF launched, T-bill rate from FRED). Everything is chosen on 1991-2012, then judged once on
+2013-today. Costs are 5 bp per side, trades happen at the next close, and idle cash earns T-bills. Full results are in
+`reports/edge_research.md`.
+
+What it found on the unseen years:
+
+* Several families made money reliably above cash: vol-managed S&P, risk parity with trend, and sector momentum.
+* None beat simply holding the S&P 500 after costs. That includes multi-asset trend, dual momentum, turn of month,
+  RSI(2) dips, option selling (the CBOE PutWrite index) and the overnight drift. Each family's edge over the S&P was
+  strong on 1991-2012 and faded afterwards.
+* Statistical arbitrage (sector pairs picked for cointegration on 1999-2012) made about 0%, and lost money at higher costs.
+
+The **core portfolio** (`lab/coreport.py`) mixes the six families that passed the 1991-2012 rules. On 2013-today it made
++6.0% a year with a 12% worst drop (S&P: +14.3%, 34% worst drop), and the chance its profit over cash is luck is about
+1%. It is a steadier way to own markets, not an edge over them. The **Core portfolio** button in the city shows:
+
+* its record in each period;
+* what it would hold today;
+* its forward record from the day you first opened it, which is the only fully clean test.
+
+`start-lab.bat` now replays **real ETF prices** (`--source etf`: SPY, QQQ, IWM, TLT, GLD, XLE, 2000 to yesterday) instead
+of the 1999-2018 indexes. The replay starts at 2013, so the lab's own search sees those years fresh. That run keeps its
+own state file (`state/etf_state.json`). Prices download once into `data/cache/` and refresh daily.
+
+## The crypto edge (the one strategy that passed)
+
+After the ETF study found nothing better than holding the S&P, `tools/edge_hunt.py` ran a second, **pre-registered**
+round. The rules, the pass test and the candidates were written down before anything ran. The test had four parts:
+
+* an edge over buy-and-hold with t of at least 2;
+* above the multiple-testing bar for every idea tried on the same years;
+* the same result on other markets;
+* still positive at double costs.
+
+The candidates were crypto trend, crypto momentum ranking, VIX roll-down (SVXY), pension-fund month-end rebalancing,
+pre-holiday days, sell-in-May, and leveraged trend. All seven failed. Crypto trend came closest on BTC (+21% a year
+over holding it, t 1.8).
+
+`tools/edge_hunt3.py` then took that rule **unchanged** to 22 coins it had never seen. It passed every part of the test:
+
+* about +51% a year over holding the same coins, t 3.8 (bar 2.39);
+* better on 21 of the 22 coins;
+* still passed at double costs;
+* positive in both halves of the period.
+
+The robustness checks in `reports/edge_hunt3_robustness.md` were positive in every universe and for every lookback.
+
+**Rule** (`lab/cryptotrend.py`, **Crypto edge** button in the city): split the crypto money equally across the 19 coins
+Alpaca can trade. Hold a coin while its price is above where it was 28 days ago, otherwise cash. Check daily.
+
+**The catch:** the edge is mostly sidestepping crashes.
+
+| | 2020 to today | 2023 to today |
+|---|---|---|
+| Trend rule, per year | +61% | +22% |
+| Holding the same coins, per year | +38% | +6.5% |
+| Worst drop, trend rule | 56% | 55% |
+| Worst drop, holding | 83% | 80% |
+| Edge (t) | 2.4 | 1.0, not yet statistically sure |
+
+Paper trade it before anything else.
+
+### Round 4: can tuning improve it? (No, so the rule stays as it is)
+
+`tools/optimise_crypto.py` was pre-registered (committed before it was run) and writes `reports/optimise_crypto.md`.
+
+It tried 56 settings:
+- momentum lookbacks from 7 to 112 days;
+- price above EMA;
+- EMA crosses;
+- price above VWAP;
+- two blends;
+- each of the above with and without volatility targeting.
+
+Five candidates were tested on 2018 to today and had to beat the frozen 28-day rule.
+
+Results on the 19 Alpaca coins, 2018 to today:
+
+| | Return/yr | Sharpe | Worst drop | Alpha over frozen rule |
+|---|---|---|---|---|
+| Frozen 28-day rule (the bot) | +33.2% | 0.77 | 65% | – |
+| Walk-forward, re-picked every January | +18.0% | 0.62 | 54% | -0.5% (t -0.1) |
+| Walk-forward, picked on the last 3 years | +26.5% | 0.77 | 58% | +5.1% (t 0.7) |
+| 28-day + volatility target | +23.5% | 0.76 | 42% | +1.1% (t 0.3) |
+| Best of all 56 in hindsight (not a real option) | +27.8% | 0.88 | 40% | +5.5% (t 1.3) |
+| Buy and hold | +10.5% | 0.50 | 87% | |
+
+- **Nothing passed** (bar: t 2.33).
+  - Re-optimising every year did no better than the fixed rule, and was worse on the other 28 cached coins.
+  - Even perfect hindsight only adds about 0.1 of Sharpe.
+  - So the 28-day rule is already about as good as this family gets, and the bot keeps it unchanged.
+- **Volatility targeting is a risk dial, not an edge.** It cuts each coin's position when the coin is unusually wild, which changes the trade-off but not the risk-adjusted return:
+  - same Sharpe;
+  - worst drop 65% → 42% (61% → 39% on the other coins);
+  - return about 10 points a year lower.
+- **The test's simulator** matches `cryptotrend.pooled` exactly, on every day since 2014.
+
+## Paper trading the crypto edge on Alpaca
+
+`lab/cryptobot.py` trades the crypto rule on an **Alpaca paper account**, which uses fake money. It only talks to
+`paper-api.alpaca.markets`, and it refuses any account whose number does not start with `PA`.
+
+To start it:
+
+1. Make a free account at app.alpaca.markets. On the **Paper** account, generate API keys; paper key IDs start with `PK`.
+2. Double-click `set-alpaca-keys.bat` and type the keys there. They are saved for your Windows user only. A key that
+   does not start with `PK` is refused, because it looks like a real-money key. Never paste keys into a chat.
+3. Double-click `start-crypto-bot.bat` and leave it open. `install-shortcuts.ps1` can also start it at login.
+
+Once a day, just after 00:00 UTC, the bot:
+
+* reads the last complete daily close (never the day still forming);
+* sells coins that turned off;
+* buys coins that turned on, each with an equal share of the crypto budget (`crypto_budget_usd` in `config.json`,
+  default 10,000);
+* logs every order and fill to `state/cryptobot.json`.
+
+The **Crypto edge** panel shows the account's value next to the backtest's forward record. To see what it would do
+without keys or orders, run `py -m lab.cryptobot --dry-run`.
+
+**Optional: smaller positions in wild coins.** In `config.json`, change `"crypto_vol_target": 0` to
+`"crypto_vol_target": 0.6`, then restart the bot. Each coin that is on then gets its share × min(1, 60% ÷ its
+volatility over the last 30 days), and a held coin is topped up or trimmed when it drifts more than 5% of its share
+from that. In round 4 this kept the same Sharpe and cut the worst drop from 65% to 42%, for about 10 points a year
+less return. It gives a smoother ride, not a better edge. With `0` (the default) the bot behaves exactly as before.

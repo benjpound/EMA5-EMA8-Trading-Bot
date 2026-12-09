@@ -1,3 +1,8 @@
 __pycache__/
 *.pyc
 *.tmp
+data/cache/
+state/core.json
+state/crypto.json
+state/cryptobot.json
+state/cryptobot.json.tmp

@@ -20,5 +20,7 @@
   "news": true,
   "news_delay_bars": 1,
   "news_scrape": true,
-  "claude_cli_model": "sonnet"
+  "claude_cli_model": "sonnet",
+  "crypto_budget_usd": 10000,
+  "crypto_vol_target": 0
 }

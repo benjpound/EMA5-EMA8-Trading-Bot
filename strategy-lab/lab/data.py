@@ -99,6 +99,15 @@ def history(upto=None):
     return full if upto is None else view(full, upto)
 
 
+def etf_history(symbols, start="2000-09-01"):
+    """Real daily ETF prices (dividend-adjusted) from Yahoo Finance up to yesterday, extended back with older index funds
+    before an ETF existed (see marketdata.PROXY). Downloads once, then reads data/cache. No account or key needed."""
+    from . import marketdata
+    p = marketdata.panel(list(symbols), start=start)
+    keep = [i for i in range(len(p["dates"])) if all(p["closes"][s][i] is not None for s in symbols)]
+    return {"dates": [p["dates"][i] for i in keep], "closes": {s: [float(p["closes"][s][i]) for i in keep] for s in symbols}}
+
+
 def view(full, k):
     """The first k bars of a dataset: all the lab is allowed to see at that point in a replay."""
     out = {"dates": full["dates"][:k], "closes": {s: c[:k] for s, c in full["closes"].items()}}

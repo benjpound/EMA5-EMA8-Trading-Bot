@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategy Studio</title>
+<style>
+:root{--bg:#0a0620;--panel:rgba(20,13,52,.84);--solid:#120c30;--line:#3a2f7a;--tx:#ece9ff;--mut:#9a92cf;--acc:#a78bfa;
+  --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--neg:#eb6263}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--tx);font:13px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{background:
+  radial-gradient(900px 520px at 12% -8%,rgba(124,58,237,.30),transparent 60%),
+  radial-gradient(800px 500px at 100% 0%,rgba(34,140,238,.18),transparent 60%),
+  radial-gradient(700px 600px at 60% 110%,rgba(226,77,139,.14),transparent 60%),var(--bg);background-attachment:fixed}
+header{display:flex;align-items:center;gap:10px;padding:12px 18px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:17px;letter-spacing:.4px}.logo span{background:linear-gradient(90deg,#a78bfa,#338ced);-webkit-background-clip:text;background-clip:text;color:transparent}
+.chip{font-size:11px;padding:2px 9px;border:1px solid var(--line);border-radius:99px;color:var(--mut);background:var(--panel)}
+header .sp{flex:1}
+a.btn,button.btn{background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:5px 11px;font:inherit;font-size:12px;cursor:pointer;text-decoration:none}
+a.btn:hover,button.btn:hover{border-color:var(--acc)}
+button.go{background:linear-gradient(90deg,#6d4ee0,#2f7fdc);border:0;color:#fff;font-weight:700}
+.wrap{display:grid;grid-template-columns:300px 1fr;gap:14px;padding:0 18px 18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;backdrop-filter:blur(8px)}
+aside .card{position:sticky;top:12px}
+h3{margin:0 0 8px;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:1.2px;font-weight:700}
+label{display:block;font-size:11px;color:var(--mut);margin:10px 0 3px}
+input,select{width:100%;background:#0d0826;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit}
+input:focus,select:focus{outline:none;border-color:var(--acc)}
+input[type=range]{padding:0;accent-color:#8b6cf0}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{flex:1;background:transparent;color:var(--mut);border:0;padding:6px 4px;font:inherit;font-size:12px;cursor:pointer}
+.seg button.on{background:#2a2160;color:#fff}
+.note{font-size:11.5px;color:var(--mut);margin-top:8px}
+.rule{font-size:12px;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:9px;padding:7px 9px;margin-top:10px}
+#status{font-size:11.5px;color:var(--mut);margin-top:6px;min-height:16px}
+#status.err{color:#ffb3b3}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin:10px 0 0}
+.kpi{background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:11px;padding:7px 10px}
+.kpi span{display:block;color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.8px}
+.kpi b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.kpi small{color:var(--mut);font-size:11px;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:6px;margin:14px 0 10px;flex-wrap:wrap}
+.tabs button{background:transparent;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:5px 14px;font:inherit;cursor:pointer}
+.tabs button.on{color:#fff;border-color:var(--acc);background:#2a2160}
+.pane{display:none}.pane.on{display:block}
+.chartcard{margin-bottom:12px}
+.chead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.chead h3{margin:0}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--tx)}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.legend i.tri{width:auto;height:auto;background:none!important;font-style:normal;font-size:10px}
+canvas{display:block;width:100%;touch-action:pan-y}
+.mini{display:flex;gap:4px}.mini button{background:transparent;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font:inherit;font-size:11px;cursor:pointer}
+.mini button.on{color:#fff;border-color:var(--acc)}
+.sp{flex:1}
+table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+th{color:var(--mut);font-weight:600;text-align:right;padding:4px 6px;border-bottom:1px solid var(--line);font-size:11px}
+td{text-align:right;padding:3px 6px;border-bottom:1px solid rgba(255,255,255,.05)}
+th:first-child,td:first-child{text-align:left}
+.tbl{max-height:320px;overflow:auto}
+.pos{color:#7cc4ff}.neg{color:#ff9d9d}.dim{color:var(--mut)}
+.hmgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hmgrid h4{margin:0 0 4px;font-size:12px}
+.luck{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:10px}
+.verdict{margin-top:10px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);font-size:12.5px}
+.verdict b{margin-right:6px}
+.mcctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;align-items:end}
+.mcctl label{margin-top:0}
+#tip{position:fixed;pointer-events:none;z-index:50;background:rgba(10,6,32,.96);border:1px solid var(--acc);border-radius:9px;padding:6px 9px;font-size:11.5px;display:none;max-width:260px;box-shadow:0 6px 24px rgba(0,0,0,.5);font-variant-numeric:tabular-nums}
+#tip b{display:block;margin-bottom:2px}
+#busy{display:none;position:fixed;right:18px;bottom:18px;background:var(--panel);border:1px solid var(--acc);border-radius:10px;padding:8px 12px;z-index:40}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}aside .card{position:static}.hmgrid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">✦ <span>Strategy Studio</span></div>
+  <span class="chip">paper research only · past results, not promises</span>
+  <div class="sp"></div>
+  <a class="btn" href="/">← Back to the city</a>
+</header>
+
+<div class="wrap">
+<aside><div class="card">
+  <h3>Market</h3>
+  <div class="row">
+    <input id="sym" list="presets" value="SPY" autocomplete="off" spellcheck="false" aria-label="Symbol">
+    <button class="btn go" id="load" style="flex:none">Load</button>
+  </div>
+  <datalist id="presets">
+    <option value="SPY">S&amp;P 500</option><option value="QQQ">Nasdaq 100</option><option value="IWM">US small caps</option>
+    <option value="TLT">Long Treasuries</option><option value="GLD">Gold</option><option value="XLE">Energy</option>
+    <option value="EEM">Emerging markets</option><option value="BTC-USD">Bitcoin</option><option value="ETH-USD">Ether</option>
+    <option value="SOL-USD">Solana</option><option value="AAPL">Apple</option><option value="NVDA">Nvidia</option>
+  </datalist>
+  <div id="status">Loading…</div>
+
+  <h3 style="margin-top:14px">Strategy</h3>
+  <select id="strat" aria-label="Strategy"></select>
+  <div class="row">
+    <div><label id="l1" for="p1">Fast</label><input id="p1" type="number" step="any"></div>
+    <div><label id="l2" for="p2">Slow</label><input id="p2" type="number" step="any"></div>
+  </div>
+  <div class="rule" id="rule"></div>
+
+  <label>Positions</label>
+  <div class="seg" id="dir"><button data-v="long" class="on">Long or cash</button><button data-v="ls">Long or short</button></div>
+  <label>Orders fill at</label>
+  <div class="seg" id="fill"><button data-v="open" class="on">Next open</button><button data-v="close">Next close</button></div>
+  <div class="row">
+    <div><label for="cost">Cost per trade side (bp)</label><input id="cost" type="number" min="0" step="1" value="5"></div>
+  </div>
+  <label for="split">Training years end <b id="splitd" style="color:var(--tx)"></b></label>
+  <input id="split" type="range" min="30" max="90" value="60">
+  <div class="note">Signals use closing prices up to the day they are made; orders fill on a later bar. Heat maps pick settings on the training years and check them on the unseen years after. Cash earns 0%; shorting has no borrow fee.</div>
+</div></aside>
+
+<main>
+  <div class="card">
+    <div class="chead"><h3 id="kpititle">Results</h3><div class="sp"></div>
+      <div class="mini" id="per"><button data-v="all" class="on">All years</button><button data-v="train">Training</button><button data-v="test">Unseen</button></div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <button data-t="bt" class="on">Backtest</button><button data-t="hm">Heat map</button><button data-t="mc">Monte Carlo</button>
+  </div>
+
+  <section class="pane on" id="pane-bt">
+    <div class="card chartcard">
+      <div class="chead"><h3>Price</h3><div class="legend" id="pleg"></div><div class="sp"></div>
+        <div class="mini" id="rng"><button data-v="126">6M</button><button data-v="252" class="on">1Y</button><button data-v="756">3Y</button><button data-v="1260">5Y</button><button data-v="0">All</button></div>
+      </div>
+      <canvas id="cprice" style="height:320px"></canvas>
+    </div>
+    <div class="card chartcard">
+      <div class="chead"><h3>Growth of $10,000</h3><div class="legend"><span><i style="background:var(--s1)"></i>Strategy</span><span><i style="background:var(--s2)"></i>Buy &amp; hold</span><span class="dim">shaded = unseen years</span></div></div>
+      <canvas id="ceq" style="height:240px"></canvas>
+    </div>
+    <div class="card chartcard">
+      <div class="chead"><h3>Trades</h3><span class="dim" id="tcount"></span></div>
+      <div class="tbl"><table id="trades"></table></div>
+    </div>
+  </section>
+
+  <section class="pane" id="pane-hm">
+    <div class="card chartcard">
+      <div class="chead"><h3>Every setting, tested</h3><div class="sp"></div>
+        <label for="metric" style="margin:0">Colour by</label>
+        <select id="metric" style="width:auto">
+          <option value="sharpe">Sharpe vs buy &amp; hold</option><option value="cagr">Return vs buy &amp; hold</option>
+          <option value="mdd">Worst drop</option><option value="tpy">Trades per year</option>
+        </select>
+      </div>
+      <div class="note" style="margin:0 0 8px">Each square is one pair of settings. Left: the training years, where you would pick. Right: the unseen years after. A real edge stays bright on the right. Click a square to load it; ★ marks the square with the best training Sharpe.</div>
+      <div class="hmgrid">
+        <div><h4>Training years <span class="dim" id="hmtr"></span></h4><canvas id="hm1" style="height:330px"></canvas></div>
+        <div><h4>Unseen years <span class="dim" id="hmte"></span></h4><canvas id="hm2" style="height:330px"></canvas></div>
+      </div>
+      <canvas id="hmkey" style="height:36px;margin-top:6px"></canvas>
+      <div class="luck" id="luck"></div>
+      <div class="verdict" id="verdict"></div>
+    </div>
+    <div class="card chartcard">
+      <div class="chead"><h3>Walk-forward optimiser</h3><div class="legend"><span><i style="background:var(--s1)"></i>Walk-forward</span><span><i style="background:var(--s3)"></i>Your settings</span><span><i style="background:var(--s2)"></i>Buy &amp; hold</span></div></div>
+      <div class="note" style="margin:0 0 8px">Every January it picks the square with the best Sharpe on all the years before, then trades it for that year. This is what optimising would really have earned, with no hindsight. It starts once there are 2 years to learn from.</div>
+      <canvas id="cwf" style="height:240px"></canvas>
+      <div class="tbl" style="margin-top:10px;max-height:none"><table id="wfsum"></table></div>
+      <div class="verdict" id="wfverdict"></div>
+      <div class="tbl" style="margin-top:10px"><table id="wfpicks"></table></div>
+    </div>
+  </section>
+
+  <section class="pane" id="pane-mc">
+    <div class="card chartcard">
+      <div class="mcctl">
+        <div><label for="mcm">Method</label><select id="mcm"><option value="block">Reshuffle days (blocks)</option><option value="trade">Reshuffle trades</option></select></div>
+        <div><label for="mcsrc">Learn from</label><select id="mcsrc"><option value="all">All years</option><option value="train">Training years</option><option value="test">Unseen years</option></select></div>
+        <div><label for="mcn">Simulations</label><select id="mcn"><option>500</option><option selected>1000</option><option>2000</option><option>5000</option></select></div>
+        <div><label for="mcy">Years ahead</label><input id="mcy" type="number" min="1" max="20" value="5"></div>
+        <div><label for="mccap">Start ($)</label><input id="mccap" type="number" min="100" step="100" value="10000"></div>
+        <div><label for="mcb">Block (days)</label><input id="mcb" type="number" min="1" max="250" value="20"></div>
+        <div><label for="mcseed">Seed</label><input id="mcseed" type="number" value="7"></div>
+        <div><button class="btn go" id="mcrun" style="width:100%">Run simulations</button></div>
+      </div>
+      <div class="note" id="mcexp"></div>
+    </div>
+    <div class="card chartcard">
+      <div class="chead"><h3>Range of outcomes</h3><div class="legend" id="fanleg"></div></div>
+      <canvas id="cfan" style="height:320px"></canvas>
+    </div>
+    <div class="card chartcard">
+      <div class="kpis" id="mckpi" style="margin:0 0 10px"></div>
+      <div class="chead"><h3>Where the simulations ended</h3><div class="legend"><span><i style="background:var(--s1)"></i>Ended above start</span><span><i style="background:var(--neg)"></i>Ended below start</span></div></div>
+      <canvas id="chist" style="height:200px"></canvas>
+      <div class="note">Monte Carlo reshuffles the history you picked. It shows how much luck and ordering matter — it cannot show risks that never happened in that history.</div>
+    </div>
+  </section>
+</main>
+</div>
+<div id="tip"></div>
+<div id="busy">Working…</div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const C={s1:'#338ced',s2:'#e76624',s3:'#00a888',s4:'#d28e05',s5:'#e24d8b',v:'#9887ef',mid:'#383838',neg:'#eb6263',
+  grid:'rgba(154,146,207,.13)',ax:'#9a92cf',tx:'#ece9ff',surf:'#120c30'};
+
+// ------------------------------------------------------------------ formatting
+const pct=(x,d=1)=>x==null||!isFinite(x)?'–':(x>=0?'+':'')+(x*100).toFixed(d)+'%';
+const pct0=(x,d=0)=>x==null||!isFinite(x)?'–':(x*100).toFixed(d)+'%';
+const f2=x=>x==null||!isFinite(x)?'–':x.toFixed(2);
+function money(x){if(x==null||!isFinite(x))return'–';const a=Math.abs(x),s=x<0?'-':'';
+  if(a>=1e9)return s+'$'+(a/1e9).toFixed(2)+'B';if(a>=1e6)return s+'$'+(a/1e6).toFixed(2)+'M';if(a>=1e3)return s+'$'+(a/1e3).toFixed(a>=1e4?1:2)+'k';return s+'$'+a.toFixed(0)}
+function px(x){if(!isFinite(x))return'–';const a=Math.abs(x);return a>=1000?x.toFixed(0):a>=10?x.toFixed(2):a>=1?x.toFixed(3):x.toPrecision(4)}
+const axpx=v=>Math.abs(v)>=100?v.toFixed(0):px(v);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const dlab=d=>MON[+d.slice(5,7)-1]+' '+d.slice(2,4);
+
+// ------------------------------------------------------------------ state
+let D=null;            // {sym,d,o,h,l,c,v,has_volume,ppy}
+let MEMO={};
+const S={sym:'SPY',st:'ema',a:20,b:50,dir:'long',fill:'open',cost:5,split:60,per:'all',tab:'bt',rng:252,metric:'sharpe'};
+let R=null, HM=null, HMKEY='', MC=null;
+
+// ------------------------------------------------------------------ indicators (each value uses bars up to that day only)
+function ema(c,n){const o=new Float64Array(c.length).fill(NaN);if(c.length<n)return o;let s=0;for(let i=0;i<n;i++)s+=c[i];
+  let e=s/n;o[n-1]=e;const k=2/(n+1);for(let i=n;i<c.length;i++){e+=k*(c[i]-e);o[i]=e}return o}
+function vwap(n){ // rolling n-day VWAP of the typical price; days without volume fall back to a plain average
+  const N=D.c.length,o=new Float64Array(N).fill(NaN),P=new Float64Array(N+1),Q=new Float64Array(N+1),T=new Float64Array(N+1);
+  for(let i=0;i<N;i++){const tp=(D.h[i]+D.l[i]+D.c[i])/3,v=D.v[i]||0;P[i+1]=P[i]+tp*v;Q[i+1]=Q[i]+v;T[i+1]=T[i]+tp}
+  for(let i=n-1;i<N;i++){const q=Q[i+1]-Q[i+1-n];o[i]=q>0?(P[i+1]-P[i+1-n])/q:(T[i+1]-T[i+1-n])/n}return o}
+const E=n=>MEMO['e'+n]||(MEMO['e'+n]=ema(D.c,n));
+const VW=n=>MEMO['v'+n]||(MEMO['v'+n]=vwap(n));
+const scale=(a,k)=>a.map(x=>x*k);
+
+// ------------------------------------------------------------------ strategies: two settings each, so they fit a heat map
+const STRATS={
+ ema:{name:'EMA cross',
+  p:[{label:'Fast EMA (days)',def:20,grid:[5,8,10,13,15,20,25,30,40,50]},{label:'Slow EMA (days)',def:50,grid:[20,30,40,50,75,100,125,150,200,250]}],
+  ok:(a,b)=>a<b, warm:(a,b)=>Math.max(a,b),
+  rule:(a,b,sh)=>`Hold while the ${a}-day EMA is above the ${b}-day EMA; ${sh?'go short':'sit in cash'} while it is below.`,
+  lines:(a,b)=>[{lab:'EMA '+a,data:E(a),color:C.s3},{lab:'EMA '+b,data:E(b),color:C.s4}],
+  sig(a,b,sh){const f=E(a),s=E(b),n=f.length,o=new Float64Array(n);for(let i=0;i<n;i++)o[i]=f[i]>s[i]?1:(sh?-1:0);return o}},
+ vwap:{name:'Price vs VWAP',
+  p:[{label:'VWAP length (days)',def:20,grid:[5,10,15,20,30,40,50,75,100,150,200]},{label:'Band (%)',def:1,grid:[0,0.5,1,1.5,2,3,4,5]}],
+  ok:()=>true, warm:a=>a,
+  rule:(a,b,sh)=>`Hold when the close is more than ${b}% above the ${a}-day VWAP; ${sh?'go short':'sit in cash'} when it is more than ${b}% below. In between, keep the last position.`,
+  lines:(a,b)=>{const V=VW(a),L=[{lab:'VWAP '+a,data:V,color:C.s5}];if(b>0)L.push({data:scale(V,1+b/100),color:C.s5,dash:[4,4],width:1},{data:scale(V,1-b/100),color:C.s5,dash:[4,4],width:1});return L},
+  sig(a,b,sh){const V=VW(a),c=D.c,n=c.length,o=new Float64Array(n),up=1+b/100,dn=1-b/100;let p=0;
+   for(let i=0;i<n;i++){if(!(V[i]>0)){o[i]=0;continue}if(c[i]>V[i]*up)p=1;else if(c[i]<V[i]*dn)p=sh?-1:0;o[i]=p}return o}},
+ cross:{name:'EMA vs VWAP',
+  p:[{label:'EMA (days)',def:10,grid:[3,5,8,10,13,15,20,25,30]},{label:'VWAP length (days)',def:50,grid:[10,20,30,40,50,75,100,150,200]}],
+  ok:(a,b)=>a<b, warm:(a,b)=>Math.max(a,b),
+  rule:(a,b,sh)=>`Hold while the ${a}-day EMA is above the ${b}-day VWAP; ${sh?'go short':'sit in cash'} while it is below.`,
+  lines:(a,b)=>[{lab:'EMA '+a,data:E(a),color:C.s3},{lab:'VWAP '+b,data:VW(b),color:C.s5}],
+  sig(a,b,sh){const f=E(a),V=VW(b),n=f.length,o=new Float64Array(n);for(let i=0;i<n;i++)o[i]=f[i]>V[i]?1:(sh?-1:0);return o}},
+ revert:{name:'VWAP snap-back',
+  p:[{label:'VWAP length (days)',def:20,grid:[5,10,15,20,30,40,50,75,100]},{label:'Stretch (%)',def:5,grid:[1,2,3,4,5,6,8,10,12,15]}],
+  ok:()=>true, warm:a=>a,
+  rule:(a,b,sh)=>`Buy when the close drops more than ${b}% below the ${a}-day VWAP; sell when it gets back to the VWAP.`+(sh?` Short when it is more than ${b}% above; cover back at the VWAP.`:''),
+  lines:(a,b)=>{const V=VW(a);return[{lab:'VWAP '+a,data:V,color:C.s5},{data:scale(V,1-b/100),color:C.s5,dash:[4,4],width:1}].concat(S.dir==='ls'?[{data:scale(V,1+b/100),color:C.s5,dash:[4,4],width:1}]:[])},
+  sig(a,b,sh){const V=VW(a),c=D.c,n=c.length,o=new Float64Array(n),dn=1-b/100,up=1+b/100;let p=0;
+   for(let i=0;i<n;i++){if(!(V[i]>0)){o[i]=0;continue}
+    if(p===0){if(c[i]<V[i]*dn)p=1;else if(sh&&c[i]>V[i]*up)p=-1}else if(p===1&&c[i]>=V[i])p=0;else if(p===-1&&c[i]<=V[i])p=0;o[i]=p}return o}},
+};
+const gridWarm=st=>{const s=STRATS[st];let w=0;for(const a of s.p[0].grid)for(const b of s.p[1].grid)if(s.ok(a,b))w=Math.max(w,s.warm(a,b));return w};
+const warmFor=(st,a,b)=>Math.max(gridWarm(st),STRATS[st].warm(a,b));
+function splitIdx(W){const n=D.c.length;return Math.min(n-20,Math.max(W+20,Math.round(W+1+(n-W-1)*S.split/100)))}
+
+// ------------------------------------------------------------------ the backtester
+// tgt[t] is decided on the close of day t. "Next open": filled at the open of t+1. "Next close": filled at the close of t+1.
+// Decisions before the warm-up day W are ignored, so every setting starts trading on the same day.
+function run(tgt,W,o){
+  const n=D.c.length,ret=new Float64Array(n),bh=new Float64Array(n),pos=new Float64Array(n),cost=o.cost/1e4,open=o.fill==='open';
+  const T=i=>i<W?0:tgt[i];const entries=[],trades=[],marks=[];let cur=null;
+  for(let k=W+1;k<n;k++){
+    const a=T(k-2),b=T(k-1),r=D.c[k]/D.c[k-1]-1;
+    if(open){const g=D.o[k]/D.c[k-1]-1,ii=D.c[k]/D.o[k]-1;ret[k]=(1+a*g)*(1+b*ii)-1-Math.abs(b-a)*cost;pos[k]=b;
+      bh[k]=k===W+1?ii-cost:r}
+    else{ret[k]=a*r-Math.abs(b-a)*cost;pos[k]=a;bh[k]=k===W+1?-cost:r}
+    if(a!==b){
+      if(b!==0)entries.push(k);
+      if(o.light)continue;
+      const p=open?D.o[k]:D.c[k];
+      if(cur){trades.push({dir:cur.dir,i0:cur.k,i1:k,p0:cur.p,p1:p,r:cur.dir*(p/cur.p-1)-2*cost});cur=null}
+      if(b!==0)cur={k,p,dir:b};
+      marks.push({k,up:b>a,open});
+    }
+  }
+  if(cur&&!o.light){const k=n-1;trades.push({dir:cur.dir,i0:cur.k,i1:k,p0:cur.p,p1:D.c[k],r:cur.dir*(D.c[k]/cur.p-1)-cost,live:true})}
+  return{ret,bh,pos,entries,trades,marks,W};
+}
+function stats(r,a,b,ppy){
+  let eq=1,pk=1,mdd=0,s=0,s2=0;const N=Math.max(b-a,1);
+  for(let i=a;i<b;i++){eq*=1+r[i];if(eq>pk)pk=eq;const dd=1-eq/pk;if(dd>mdd)mdd=dd;s+=r[i];s2+=r[i]*r[i]}
+  const yrs=N/ppy,mu=s/N,sd=Math.sqrt(Math.max(s2/N-mu*mu,0));
+  return{cagr:eq>0?Math.pow(eq,1/yrs)-1:-1,tot:eq-1,sharpe:sd>0?mu/sd*Math.sqrt(ppy):0,mdd:Math.min(mdd,1),yrs};
+}
+const countIn=(arr,a,b)=>{let k=0;for(const x of arr)if(x>=a&&x<b)k++;return k};
+function windowOf(per,W){const n=D.c.length,sp=splitIdx(W);return per==='train'?[W+1,sp]:per==='test'?[sp,n]:[W+1,n]}
+
+// ------------------------------------------------------------------ data
+let inflight=null;
+async function loadSym(sym,keepCost){
+  sym=(sym||'').trim().toUpperCase();if(!sym||sym===inflight)return;inflight=sym;
+  setStatus('Loading '+sym+'…');busy(true);
+  try{
+    const r=await fetch('/api/bars?sym='+encodeURIComponent(sym));const j=await r.json();
+    if(j.error)throw new Error(j.error);
+    const n=j.d.length,yrs=(Date.parse(j.d[n-1])-Date.parse(j.d[0]))/(365.25*864e5);
+    j.ppy=Math.round(Math.min(366,Math.max(200,(n-1)/Math.max(yrs,1/365))));
+    ['o','h','l','c','v'].forEach(k=>j[k]=Float64Array.from(j[k]));
+    D=j;MEMO={};HM=null;MC=null;S.sym=sym;$('sym').value=sym;
+    if(!keepCost){S.cost=/-USD$/.test(sym)?30:5;$('cost').value=S.cost}
+    if(n<gridWarm(S.st)+80)setStatus(`${sym}: only ${n} days of history — this strategy needs ${gridWarm(S.st)+80}. Try a shorter strategy or another symbol.`,true);
+    else setStatus(`${sym} · ${n.toLocaleString()} days · ${j.d[0]} → ${j.d[n-1]}`+(j.d[n-1]===new Date().toISOString().slice(0,10)?' (today, still forming)':'')+
+      (j.has_volume?'':' · no volume data, so VWAP = plain average of typical price'));
+    refresh();
+  }catch(e){setStatus(e.message||String(e),true)}
+  finally{busy(false);inflight=null}
+}
+function setStatus(t,err){const s=$('status');s.textContent=t;s.className=err?'err':''}
+function busy(on){$('busy').style.display=on?'block':'none'}
+
+// ------------------------------------------------------------------ controls
+function fillStrats(){$('strat').innerHTML=Object.entries(STRATS).map(([k,s])=>`<option value="${k}">${esc(s.name)}</option>`).join('')}
+function syncControls(){
+  const s=STRATS[S.st];$('strat').value=S.st;$('l1').textContent=s.p[0].label;$('l2').textContent=s.p[1].label;
+  $('p1').value=S.a;$('p2').value=S.b;$('cost').value=S.cost;$('split').value=S.split;
+  for(const id of['dir','fill'])for(const b of $(id).children)b.classList.toggle('on',b.dataset.v===S[id]);
+  for(const b of $('per').children)b.classList.toggle('on',b.dataset.v===S.per);
+  for(const b of $('rng').children)b.classList.toggle('on',+b.dataset.v===S.rng);
+  for(const b of $('tabs').children)b.classList.toggle('on',b.dataset.t===S.tab);
+  for(const t of['bt','hm','mc'])$('pane-'+t).classList.toggle('on',S.tab===t);
+  $('metric').value=S.metric;
+  $('rule').textContent=s.rule(S.a,S.b,S.dir==='ls')+(s.ok(S.a,S.b)?'':' (The first setting must be smaller than the second.)');
+}
+function saveHash(){const q=new URLSearchParams();for(const k of['sym','st','a','b','dir','fill','cost','split','tab'])q.set(k,S[k]);history.replaceState(null,'','#'+q)}
+function readHash(){const q=new URLSearchParams(location.hash.slice(1));
+  for(const k of['sym','st','dir','fill','tab'])if(q.get(k))S[k]=q.get(k);
+  for(const k of['a','b','cost','split'])if(q.get(k)!==null&&isFinite(+q.get(k)))S[k]=+q.get(k);
+  if(!STRATS[S.st])S.st='ema';if(!['long','ls'].includes(S.dir))S.dir='long';if(!['open','close'].includes(S.fill))S.fill='open';
+  if(!['bt','hm','mc'].includes(S.tab))S.tab='bt';S.split=Math.min(90,Math.max(30,S.split));
+  const st=STRATS[S.st];if(q.get('a')===null||!(S.a>0))S.a=st.p[0].def;if(q.get('b')===null||!(S.b>=0))S.b=st.p[1].def}
+
+// ------------------------------------------------------------------ main refresh
+function refresh(){
+  syncControls();saveHash();if(!D)return;
+  if(MC&&MC.key!==mcKey())MC=null;
+  const s=STRATS[S.st],W=warmFor(S.st,S.a,S.b);
+  if(D.c.length<W+80){R=null;$('kpis').innerHTML='<div class="dim">Not enough history for these settings.</div>';return}
+  const sp=splitIdx(W);$('splitd').textContent=D.d[sp];
+  R=s.ok(S.a,S.b)&&S.a>0&&S.b>=0?run(s.sig(S.a,S.b,S.dir==='ls'),W,{cost:S.cost,fill:S.fill}):null;
+  drawKpis();
+  if(S.tab==='bt')drawBacktest();
+  if(S.tab==='hm')drawHeat();
+  if(S.tab==='mc'){if(!MC)runMC();else drawMC()}
+}
+function drawKpis(){
+  const el=$('kpis');if(!R){el.innerHTML='<div class="dim">Pick valid settings to see results.</div>';return}
+  const [a,b]=windowOf(S.per,R.W),st=stats(R.ret,a,b,D.ppy),bh=stats(R.bh,a,b,D.ppy);
+  let ex=0;for(let i=a;i<b;i++)ex+=Math.abs(R.pos[i]);ex/=Math.max(b-a,1);
+  const tr=R.trades.filter(t=>t.i1>=a&&t.i1<b&&!t.live),wins=tr.filter(t=>t.r>0).length,ent=countIn(R.entries,a,b);
+  $('kpititle').textContent=`Results · ${D.d[a]} → ${D.d[b-1]} (${st.yrs.toFixed(1)} yrs)`;
+  const tile=(lab,big,small)=>`<div class="kpi"><span>${lab}</span><b>${big}</b><small>${small}</small></div>`;
+  el.innerHTML=[
+    tile('Return / yr',pct(st.cagr),'hold '+pct(bh.cagr)),
+    tile('Sharpe',f2(st.sharpe),'hold '+f2(bh.sharpe)),
+    tile('Worst drop',pct0(-st.mdd,1),'hold '+pct0(-bh.mdd,1)),
+    tile('$10k became',money(1e4*(1+st.tot)),'hold '+money(1e4*(1+bh.tot))),
+    tile('Time in market',pct0(ex),'hold 100%'),
+    tile('Trades',ent.toLocaleString(),(ent/st.yrs).toFixed(1)+' per year'),
+    tile('Win rate',tr.length?pct0(wins/tr.length):'–',tr.length+' closed'),
+  ].join('');
+}
+
+// ------------------------------------------------------------------ canvas helpers
+function setup(cv){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.max(1,Math.round(r.width*d));cv.height=Math.max(1,Math.round(r.height*d));
+  const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);x.font='11px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';return{x,w:r.width,h:r.height}}
+function niceTicks(lo,hi,n){const span=hi-lo;if(!(span>0))return[lo];const raw=span/n,mag=Math.pow(10,Math.floor(Math.log10(raw))),
+  step=[1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=raw);const out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step)out.push(+v.toPrecision(12));return out}
+function logTicks(lo,hi){const out=[];const e0=Math.floor(Math.log10(lo)),e1=Math.ceil(Math.log10(hi));
+  for(let e=e0;e<=e1;e++)for(const m of(e1-e0>3?[1]:[1,2,5])){const v=m*Math.pow(10,e);if(v>=lo&&v<=hi)out.push(v)}return out.length>=2?out:niceTicks(lo,hi,4)}
+function dateTicks(i0,i1){const out=[];const yrs=(i1-i0)/D.ppy;
+  if(yrs>2.5){const step=Math.max(1,Math.ceil(yrs/8));let last=null;for(let i=i0;i<=i1;i++){const y=+D.d[i].slice(0,4);if(last!==null&&y!==last&&y%step===0)out.push([i,String(y)]);last=y}}
+  else{const months=yrs*12,step=months>14?3:months>7?2:1;let last=null;for(let i=i0;i<=i1;i++){const m=+D.d[i].slice(5,7);if(last!==null&&m!==last&&(m-1)%step===0)out.push([i,dlab(D.d[i])]);last=m}}
+  return out}
+
+// A generic time chart: lines, bands, candles, markers, a shaded region, hover crosshair.
+function plot(cv,cfg){
+  const {x,w,h}=setup(cv),P={l:56,r:70,t:10,b:22},i0=cfg.i0,i1=cfg.i1,cnt=i1-i0+1,pw=w-P.l-P.r,ph=h-P.t-P.b;
+  let lo=Infinity,hi=-Infinity;const upd=v=>{if(isFinite(v)&&(!cfg.log||v>0)){if(v<lo)lo=v;if(v>hi)hi=v}};
+  for(let i=i0;i<=i1;i++){for(const s of cfg.series)upd(s.data[i]);for(const b of cfg.bands||[]){upd(b.lo[i]);upd(b.hi[i])}if(cfg.candles){upd(cfg.candles.h[i]);upd(cfg.candles.l[i])}}
+  if(!isFinite(lo)){lo=0;hi=1}if(lo===hi){lo*=.95;hi*=1.05}
+  const log=cfg.log&&lo>0&&hi/lo>6;
+  if(log){lo/=1.04;hi*=1.04}else{const pad=(hi-lo)*.05;lo-=pad;hi+=pad}
+  const X=i=>P.l+(i-i0+.5)/cnt*pw,Y=v=>log?P.t+ph-(Math.log(v)-Math.log(lo))/(Math.log(hi)-Math.log(lo))*ph:P.t+ph-(v-lo)/(hi-lo)*ph;
+  cfg._={X,Y,P,w,h,i0,i1,cnt,pw};
+  // shaded region
+  if(cfg.shade&&cfg.shade[0]<=i1){const a=Math.max(cfg.shade[0],i0);x.fillStyle='rgba(167,139,250,.08)';x.fillRect(X(a)-pw/cnt/2,P.t,X(i1)-X(a)+pw/cnt,ph);
+    x.fillStyle=C.ax;x.textAlign='left';x.fillText(cfg.shade[1],X(a)+4,P.t+12)}
+  // grid + y labels
+  x.strokeStyle=C.grid;x.lineWidth=1;x.fillStyle=C.ax;x.textAlign='right';x.textBaseline='middle';
+  for(const v of(log?logTicks(lo,hi):niceTicks(lo,hi,5))){const y=Math.round(Y(v))+.5;if(y<P.t||y>P.t+ph)continue;x.beginPath();x.moveTo(P.l,y);x.lineTo(P.l+pw,y);x.stroke();x.fillText((cfg.yfmt||axpx)(v),P.l-6,y)}
+  x.textBaseline='alphabetic';x.textAlign='center';
+  for(const [i,lab] of(cfg.xticks||dateTicks)(i0,i1)){const xx=X(i);x.fillText(lab,xx,h-6);x.strokeStyle=C.grid;x.beginPath();x.moveTo(Math.round(xx)+.5,P.t+ph);x.lineTo(Math.round(xx)+.5,P.t+ph+4);x.stroke()}
+  if(cfg.hline!=null){const y=Math.round(Y(cfg.hline))+.5;x.strokeStyle='rgba(236,233,255,.35)';x.setLineDash([3,3]);x.beginPath();x.moveTo(P.l,y);x.lineTo(P.l+pw,y);x.stroke();x.setLineDash([])}
+  x.save();x.beginPath();x.rect(P.l,P.t,pw,ph);x.clip();
+  for(const b of cfg.bands||[]){x.fillStyle=b.fill;x.beginPath();let st=false;
+    for(let i=i0;i<=i1;i++){const v=b.hi[i];if(!isFinite(v))continue;st?x.lineTo(X(i),Y(v)):x.moveTo(X(i),Y(v));st=true}
+    for(let i=i1;i>=i0;i--){const v=b.lo[i];if(isFinite(v))x.lineTo(X(i),Y(v))}x.closePath();x.fill()}
+  if(cfg.candles){const cd=cfg.candles,bw=Math.max(1,Math.min(9,pw/cnt*.62));
+    for(let i=i0;i<=i1;i++){const up=cd.c[i]>=cd.o[i],xx=X(i);x.strokeStyle=up?'#cfc8ff':'#7d72b8';x.lineWidth=1;
+      x.beginPath();x.moveTo(xx,Y(cd.h[i]));x.lineTo(xx,Y(cd.l[i]));x.stroke();
+      const y0=Y(Math.max(cd.o[i],cd.c[i])),y1=Y(Math.min(cd.o[i],cd.c[i])),bh=Math.max(1,y1-y0);
+      if(up){x.fillStyle=C.surf;x.fillRect(xx-bw/2,y0,bw,bh);x.strokeRect(xx-bw/2+.5,y0+.5,Math.max(bw-1,1),Math.max(bh-1,0))}else{x.fillStyle='#7d72b8';x.fillRect(xx-bw/2,y0,bw,bh)}}}
+  // thin out very long series so drawing stays quick: keep min and max per pixel column
+  for(const s of cfg.series){x.strokeStyle=s.color;x.lineWidth=s.width||2;x.setLineDash(s.dash||[]);x.lineJoin='round';x.beginPath();let st=false;
+    const step=cnt>pw*2?Math.floor(cnt/(pw*2)):1;
+    for(let i=i0;i<=i1;i+=step){let v=s.data[i];if(step>1){for(let j=i+1;j<Math.min(i+step,i1+1);j++){const u=s.data[j];if(isFinite(u)&&(!isFinite(v)||Math.abs(u-s.data[i])>Math.abs(v-s.data[i])))v=u}}
+      if(!isFinite(v)||(log&&v<=0)){st=false;continue}const yy=Y(v);st?x.lineTo(X(i),yy):x.moveTo(X(i),yy);st=true}
+    x.stroke();x.setLineDash([])}
+  for(const m of cfg.marks||[]){if(m.i<i0||m.i>i1)continue;const xx=X(m.i),yy=Y(m.y)+(m.up?9:-9),s=5;
+    x.beginPath();if(m.up){x.moveTo(xx,yy-s);x.lineTo(xx+s,yy+s);x.lineTo(xx-s,yy+s)}else{x.moveTo(xx,yy+s);x.lineTo(xx+s,yy-s);x.lineTo(xx-s,yy-s)}x.closePath();
+    x.fillStyle=m.up?C.s1:C.s2;x.strokeStyle=C.surf;x.lineWidth=2;x.stroke();x.fill()}
+  x.restore();
+  // direct labels at the right end of named lines, nudged apart
+  const labs=cfg.series.filter(s=>s.lab).map(s=>{let i=i1;while(i>i0&&!isFinite(s.data[i]))i--;return{s,y:Y(s.data[i]),v:s.data[i]}}).filter(o=>isFinite(o.y)).sort((a,b)=>a.y-b.y);
+  for(let k=1;k<labs.length;k++)if(labs[k].y-labs[k-1].y<13)labs[k].y=labs[k-1].y+13;
+  x.textAlign='left';x.textBaseline='middle';
+  for(const o of labs){const yy=Math.min(Math.max(o.y,P.t+6),P.t+ph-2);x.fillStyle=o.s.color;x.fillRect(P.l+pw+2,yy-1,3,3);x.fillStyle=C.tx;
+    x.fillText(cfg.endfmt?cfg.endfmt(o):o.s.lab,P.l+pw+8,yy)}
+  x.textBaseline='alphabetic';
+  cfg._img=x.getImageData(0,0,cv.width,cv.height);cv._cfg=cfg;
+  if(!cv._hover){cv._hover=1;cv.addEventListener('pointermove',e=>hover(cv,e));cv.addEventListener('pointerleave',()=>{const c=cv._cfg;if(c&&c._img)cv.getContext('2d').putImageData(c._img,0,0);$('tip').style.display='none'})}
+}
+function hover(cv,e){
+  const cfg=cv._cfg;if(!cfg||!cfg.tip)return;const {X,Y,P,i0,i1,cnt,pw}=cfg._,r=cv.getBoundingClientRect(),mx=e.clientX-r.left;
+  let i=Math.round(i0+(mx-P.l)/pw*cnt-.5);if(i<i0||i>i1){$('tip').style.display='none';return}
+  const x=cv.getContext('2d');x.putImageData(cfg._img,0,0);const xx=X(i);
+  x.strokeStyle='rgba(236,233,255,.45)';x.lineWidth=1;x.beginPath();x.moveTo(Math.round(xx)+.5,P.t);x.lineTo(Math.round(xx)+.5,r.height-P.b);x.stroke();
+  for(const s of cfg.series){if(!s.lab&&!s.dot)continue;const v=s.data[i];if(!isFinite(v))continue;x.fillStyle=s.color;x.strokeStyle=C.surf;x.lineWidth=2;x.beginPath();x.arc(xx,Y(v),4,0,7);x.stroke();x.fill()}
+  showTip(cfg.tip(i),e.clientX,e.clientY)}
+function showTip(html,cx,cy){const t=$('tip');t.innerHTML=html;t.style.display='block';const w=t.offsetWidth,h=t.offsetHeight;
+  t.style.left=Math.min(cx+14,innerWidth-w-8)+'px';t.style.top=Math.max(8,Math.min(cy-h-10,innerHeight-h-8))+'px'}
+
+// ------------------------------------------------------------------ backtest tab
+function drawBacktest(){
+  if(!R){for(const id of['cprice','ceq'])setup($(id));$('trades').innerHTML='';return}
+  const s=STRATS[S.st],n=D.c.length,i1=n-1,i0=S.rng?Math.max(0,n-S.rng):0,cnt=i1-i0+1,lines=s.lines(S.a,S.b);
+  $('pleg').innerHTML=(cnt<=400?'<span><i style="background:#cfc8ff"></i>Price (candles)</span>':'<span><i style="background:#cfc8ff"></i>Close</span>')+
+    lines.filter(l=>l.lab).map(l=>`<span><i style="background:${l.color}"></i>${esc(l.lab)}</span>`).join('')+
+    `<span><i class="tri" style="color:${C.s1}">▲</i>buy / cover</span><span><i class="tri" style="color:${C.s2}">▼</i>sell / short</span>`;
+  const series=(cnt>400?[{lab:'Close',data:D.c,color:'#cfc8ff',width:1.5}]:[]).concat(lines.map(l=>({...l,width:l.width||2})));
+  const marks=R.marks.map(m=>({i:m.k,up:m.up,y:m.up?D.l[m.k]:D.h[m.k]}));
+  plot($('cprice'),{i0,i1,series,candles:cnt<=400?D:null,marks,log:true,endfmt:o=>o.s.lab,
+    tip:i=>{const ln=lines.filter(l=>l.lab).map(l=>`<span style="color:${l.color}">■</span> ${esc(l.lab)} ${px(l.data[i])}`).join('<br>');
+      const p=R.pos[i];const m=R.marks.find(m=>m.k===i);
+      return`<b>${D.d[i]}</b>Open ${px(D.o[i])} · High ${px(D.h[i])}<br>Low ${px(D.l[i])} · Close ${px(D.c[i])}<br>${ln}<br>Holding: ${p>0?'long':p<0?'short':'cash'}`+
+        (m?`<br><b style="color:${m.up?C.s1:C.s2}">${m.up?'▲ bought':'▼ sold'} at the ${m.open?'open':'close'}</b>`:'')}});
+  // equity curves from $10,000
+  const W=R.W,eq=new Float64Array(n).fill(NaN),bq=new Float64Array(n).fill(NaN);eq[W]=bq[W]=1e4;
+  for(let k=W+1;k<n;k++){eq[k]=eq[k-1]*(1+R.ret[k]);bq[k]=bq[k-1]*(1+R.bh[k])}
+  const sp=splitIdx(W);
+  plot($('ceq'),{i0:W,i1,series:[{lab:'Strategy',data:eq,color:C.s1},{lab:'Buy & hold',data:bq,color:C.s2}],log:true,shade:[sp,'Unseen years'],yfmt:money,
+    endfmt:o=>money(o.v),tip:i=>`<b>${D.d[i]}</b><span style="color:${C.s1}">■</span> Strategy ${money(eq[i])}<br><span style="color:${C.s2}">■</span> Buy &amp; hold ${money(bq[i])}<br>${i>=sp?'Unseen years':'Training years'}`});
+  // trade list (newest first)
+  const T=R.trades.slice().reverse(),shown=T.slice(0,300);
+  $('tcount').textContent=`${R.trades.length.toLocaleString()} trades`+(T.length>300?' · newest 300 shown':'');
+  $('trades').innerHTML='<tr><th>Side</th><th>Entry</th><th>Price</th><th>Exit</th><th>Price</th><th>Days</th><th>Return</th></tr>'+
+    shown.map(t=>`<tr><td>${t.dir>0?'Long':'Short'}</td><td>${D.d[t.i0]}</td><td>${px(t.p0)}</td><td>${t.live?'<span class="dim">open</span>':D.d[t.i1]}</td><td>${px(t.p1)}</td><td>${Math.round((Date.parse(D.d[t.i1])-Date.parse(D.d[t.i0]))/864e5)}</td><td class="${t.r>=0?'pos':'neg'}">${pct(t.r)}</td></tr>`).join('');
+}
+
+// ------------------------------------------------------------------ heat map tab
+// Sharpe and return are coloured against buy & hold in the same years: blue = better than holding, red = worse.
+const MET={sharpe:{lab:'Sharpe',f:o=>o.s.sharpe,ctr:b=>b.sharpe,fmt:f2,dfmt:v=>(v>=0?'+':'')+v.toFixed(2),div:true},
+  cagr:{lab:'Return per year',f:o=>o.s.cagr,ctr:b=>b.cagr,fmt:pct,dfmt:pct,div:true},
+  mdd:{lab:'Worst drop',f:o=>o.s.mdd,fmt:v=>pct0(-v,1),seq:C.neg,key:'redder = deeper drop'},
+  tpy:{lab:'Trades per year',f:o=>o.t,fmt:v=>v.toFixed(1),seq:C.v,key:'brighter = more trades'}};
+const mval=(m,o,bh)=>m.div?m.f(o)-m.ctr(bh):m.f(o);
+function computeHeat(){
+  const key=[S.sym,S.st,S.dir,S.fill,S.cost,S.split,D.d.length].join('|');if(HM&&HMKEY===key)return HM;
+  const s=STRATS[S.st],g1=s.p[0].grid,g2=s.p[1].grid,W=gridWarm(S.st),n=D.c.length,sp=splitIdx(W),sh=S.dir==='ls';
+  const cells=[];
+  for(let j=0;j<g2.length;j++)for(let i=0;i<g1.length;i++){const a=g1[i],b=g2[j];if(!s.ok(a,b)){cells.push(null);continue}
+    const r=run(s.sig(a,b,sh),W,{cost:S.cost,fill:S.fill,light:true}),tr=stats(r.ret,W+1,sp,D.ppy),te=stats(r.ret,sp,n,D.ppy);
+    cells.push({i,j,a,b,ret:r.ret,tr:{s:tr,t:countIn(r.entries,W+1,sp)/tr.yrs},te:{s:te,t:countIn(r.entries,sp,n)/te.yrs}})}
+  const r0=run(new Float64Array(n),W,{cost:S.cost,fill:S.fill,light:true});
+  HM={g1,g2,cells,W,sp,rho:avgCorr(cells.filter(Boolean).map(c=>c.ret),W+1,sp),bhtr:stats(r0.bh,W+1,sp,D.ppy),bhte:stats(r0.bh,sp,n,D.ppy)};
+  HMKEY=key;return HM}
+// Average correlation of the settings' daily results on the training years: neighbouring settings trade almost alike,
+// so they are not independent tries, and luck has less room to make one of them stand out.
+function avgCorr(rets,a,b){
+  const Z=rets.map(r=>{const z=r.slice(a,b);let m=0;for(const v of z)m+=v;m/=z.length;let q=0;for(let i=0;i<z.length;i++){z[i]-=m;q+=z[i]*z[i]}
+    const sd=Math.sqrt(q/z.length);if(sd>0)for(let i=0;i<z.length;i++)z[i]/=sd;return sd>0?z:null}).filter(Boolean);
+  let s=0,k=0;for(let i=0;i<Z.length;i++)for(let j=i+1;j<Z.length;j++){const x=Z[i],y=Z[j];let c=0;for(let t=0;t<x.length;t++)c+=x[t]*y[t];s+=c/x.length;k++}
+  return k?Math.min(.999,Math.max(0,s/k)):0}
+function lerp(c1,c2,t){const p=h=>[1,3,5].map(k=>parseInt(h.slice(k,k+2),16)),a=p(c1),b=p(c2);return'rgb('+a.map((v,k)=>Math.round(v+(b[k]-v)*t)).join(',')+')'}
+function colorFor(m,v,lim){if(!isFinite(v))return'#1b1540';if(m.div){const t=Math.max(-1,Math.min(1,v/lim));return t>=0?lerp(C.mid,C.s1,t):lerp(C.mid,C.neg,-t)}
+  return lerp(C.mid,m.seq,Math.max(0,Math.min(1,v/lim)))}
+function drawHeat(){
+  if(!D||D.c.length<gridWarm(S.st)+80){return}
+  busy(true);
+  setTimeout(()=>{try{
+  const H=computeHeat(),m=MET[S.metric],s=STRATS[S.st];
+  const vals=[];for(const c of H.cells)if(c){vals.push(mval(m,c.tr,H.bhtr),mval(m,c.te,H.bhte))}
+  let lim=m.div?Math.max(...vals.map(v=>Math.abs(v)).filter(isFinite)):Math.max(...vals.filter(isFinite));if(!(lim>0))lim=1;
+  if(m.div){const sorted=vals.map(Math.abs).filter(isFinite).sort((a,b)=>a-b);lim=sorted[Math.floor(sorted.length*.95)]||lim}
+  const hl=b=>m.div||S.metric==='mdd'?` · buy & hold ${m.fmt(m.f({s:b,t:0}))}`:'';
+  $('hmtr').textContent=`${D.d[H.W+1].slice(0,4)}–${D.d[H.sp-1].slice(0,4)}`+hl(H.bhtr);
+  $('hmte').textContent=`${D.d[H.sp].slice(0,4)}–${D.d[D.d.length-1].slice(0,4)}`+hl(H.bhte);
+  const valid=H.cells.filter(Boolean),best=valid.reduce((p,c)=>c.tr.s.sharpe>p.tr.s.sharpe?c:p,valid[0]);
+  drawGrid($('hm1'),H,'tr',m,lim,best);drawGrid($('hm2'),H,'te',m,lim,best);
+  drawKey(m,lim);
+  luckPanel(H,best,valid);
+  drawWalkForward(H,valid);
+  }finally{busy(false)}},10)}
+function drawGrid(cv,H,side,m,lim,best){
+  const {x,w,h}=setup(cv),s=STRATS[S.st],P={l:44,r:6,t:6,b:34},nc=H.g1.length,nr=H.g2.length,cw=(w-P.l-P.r)/nc,ch=(h-P.t-P.b)/nr;
+  const bh=side==='tr'?H.bhtr:H.bhte,cells=[];
+  for(const c of H.cells){if(!c)continue;const v=mval(m,c[side],bh),x0=P.l+c.i*cw,y0=P.t+(nr-1-c.j)*ch;
+    x.fillStyle=colorFor(m,v,lim);x.beginPath();x.roundRect?x.roundRect(x0+1,y0+1,cw-2,ch-2,3):x.rect(x0+1,y0+1,cw-2,ch-2);x.fill();
+    if(c.a===S.a&&c.b===S.b){x.strokeStyle='#fff';x.lineWidth=2;x.strokeRect(x0+2,y0+2,cw-4,ch-4)}
+    if(c===best){x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.font='bold 13px system-ui';x.fillText('★',x0+cw/2,y0+ch/2+1);x.font='11px system-ui,-apple-system,Segoe UI,Roboto,sans-serif'}
+    cells.push({c,x0,y0,v})}
+  // empty (invalid) squares
+  x.fillStyle=C.ax;x.textBaseline='middle';x.textAlign='right';
+  H.g2.forEach((b,j)=>x.fillText(String(b),P.l-6,P.t+(nr-1-j)*ch+ch/2));
+  x.textAlign='center';x.textBaseline='alphabetic';H.g1.forEach((a,i)=>x.fillText(String(a),P.l+i*cw+cw/2,h-P.b+14));
+  x.fillText(s.p[0].label+' →',P.l+(w-P.l-P.r)/2,h-4);
+  x.save();x.translate(10,P.t+(h-P.t-P.b)/2);x.rotate(-Math.PI/2);x.fillText(s.p[1].label+' →',0,0);x.restore();
+  cv._cells=cells;cv._side=side;cv._m=m;cv._H=H;cv._cw=cw;cv._ch=ch;
+  if(!cv._hm){cv._hm=1;
+    const pick=e=>{const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;return cv._cells.find(o=>mx>=o.x0&&mx<o.x0+cv._cw&&my>=o.y0&&my<o.y0+cv._ch)};
+    cv.addEventListener('pointermove',e=>{const o=pick(e);if(!o){$('tip').style.display='none';cv.style.cursor='';return}cv.style.cursor='pointer';
+      const H=cv._H,c=o.c,m=cv._m,sp=STRATS[S.st].p;
+      showTip(`<b>${esc(sp[0].label)} ${c.a} · ${esc(sp[1].label)} ${c.b}</b>`+
+        `Training: Sharpe ${f2(c.tr.s.sharpe)} · ${pct(c.tr.s.cagr)}/yr · worst ${pct0(-c.tr.s.mdd,0)}<br>`+
+        `Unseen: Sharpe ${f2(c.te.s.sharpe)} · ${pct(c.te.s.cagr)}/yr · worst ${pct0(-c.te.s.mdd,0)}<br>`+
+        `<span class="dim">Buy &amp; hold unseen: Sharpe ${f2(H.bhte.sharpe)} · ${pct(H.bhte.cagr)}/yr</span><br><span class="dim">Click to load</span>`,e.clientX,e.clientY)});
+    cv.addEventListener('pointerleave',()=>{$('tip').style.display='none'});
+    cv.addEventListener('click',e=>{const o=pick(e);if(!o)return;S.a=o.c.a;S.b=o.c.b;refresh()})}
+}
+function drawKey(m,lim){
+  const {x,w,h}=setup($('hmkey')),L=44,Wd=Math.min(w-L-250,420);
+  for(let k=0;k<Wd;k++){const t=k/(Wd-1),v=m.div?(t*2-1)*lim:t*lim;x.fillStyle=colorFor(m,v,lim);x.fillRect(L+k,4,1,12)}
+  x.fillStyle=C.ax;x.textAlign='left';x.fillText(m.div?m.dfmt(-lim):m.fmt(0),L,30);x.textAlign='right';x.fillText(m.div?m.dfmt(lim):m.fmt(lim)+'+',L+Wd,30);
+  x.textAlign='center';if(m.div)x.fillText('same as hold',L+Wd/2,30);x.textAlign='left';x.fillStyle=C.tx;
+  x.fillText(m.div?m.lab+' minus buy & hold\'s, same years':m.lab,L+Wd+18,12);x.fillStyle=C.ax;x.fillText(m.div?'blue = better than holding, red = worse':m.key,L+Wd+18,27)}
+// How high would the best of K settings score by luck alone? (expected maximum of K draws, Sharpe error ≈ 1/√years)
+function invN(p){const a=[-39.6968302866538,220.946098424521,-275.928510446969,138.357751867269,-30.6647980661472,2.50662827745924],
+  b=[-54.4760987982241,161.585836858041,-155.698979859887,66.8013118877197,-13.2806815528857],c=[-.00778489400243029,-.322396458041136,-2.40075827716184,-2.54973253934373,4.37466414146497,2.93816398269878],
+  d=[.00778469570904146,.32246712907004,2.445134137143,3.75440866190742];const q=Math.min(Math.max(p,1e-12),1-1e-12);
+  if(q<.02425){const t=Math.sqrt(-2*Math.log(q));return(((((c[0]*t+c[1])*t+c[2])*t+c[3])*t+c[4])*t+c[5])/((((d[0]*t+d[1])*t+d[2])*t+d[3])*t+1)}
+  if(q>1-.02425){const t=Math.sqrt(-2*Math.log(1-q));return-(((((c[0]*t+c[1])*t+c[2])*t+c[3])*t+c[4])*t+c[5])/((((d[0]*t+d[1])*t+d[2])*t+d[3])*t+1)}
+  const t=q-.5,r=t*t;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*t/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)}
+const expMax=K=>K<2?0:(1-.5772)*invN(1-1/K)+.5772*invN(1-1/(K*Math.E));
+const median=a=>{const s=a.slice().sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+function luckPanel(H,best,valid){
+  // Each Sharpe estimate wobbles by about 1/sqrt(years); the shared part of the wobble cancels when comparing settings,
+  // leaving sqrt(1-correlation) of it. The best of K such wobbles sits about expMax(K) of them above typical.
+  const sp=STRATS[S.st].p,K=valid.length,T=H.bhtr.yrs,luck=expMax(K)*Math.sqrt((1-H.rho)/T);
+  const medTr=median(valid.map(c=>c.tr.s.sharpe)),medTe=median(valid.map(c=>c.te.s.sharpe));
+  const rank=1+valid.filter(c=>c.te.s.sharpe>best.te.s.sharpe).length;
+  const tile=(lab,big,small)=>`<div class="kpi"><span>${lab}</span><b>${big}</b><small>${small}</small></div>`;
+  $('luck').innerHTML=[
+    tile('Settings tried',K,`${T.toFixed(1)} training years`),
+    tile('Best training square ★',f2(best.tr.s.sharpe),`${sp[0].label.split(' (')[0]} ${best.a} · ${sp[1].label.split(' (')[0]} ${best.b}`),
+    tile('Luck allowance',`+${f2(luck)}`,`the best of ${K} would beat typical (${f2(medTr)}) by this much by chance · settings ${pct0(H.rho)} alike`),
+    tile('★ on unseen years',f2(best.te.s.sharpe),`rank ${rank} of ${K} · hold ${f2(H.bhte.sharpe)}`),
+    tile('Typical square, unseen',f2(medTe),`median of all ${K}`),
+  ].join('');
+  let v,why;
+  if(best.tr.s.sharpe-medTr<luck){v='Could be luck.';why=`The best square beats a typical one by ${f2(best.tr.s.sharpe-medTr)}, less than the +${f2(luck)} that trying ${K} settings gives by chance. Pick a broad bright area, not a single peak.`}
+  else if(best.te.s.sharpe>=Math.max(H.bhte.sharpe,medTe)){v='Held up.';why=`The best training square kept a Sharpe of ${f2(best.te.s.sharpe)} on the unseen years, at least as good as buy & hold (${f2(H.bhte.sharpe)}) and the typical square (${f2(medTe)}).`}
+  else{v='Faded.';why=`The best training square fell to ${f2(best.te.s.sharpe)} on the unseen years, below ${H.bhte.sharpe>medTe?'buy & hold ('+f2(H.bhte.sharpe)+')':'the typical square ('+f2(medTe)+')'}. That is what over-fitting looks like.`}
+  $('verdict').innerHTML=`<b>${v}</b>${esc(why)}`;
+}
+
+// Walk-forward: each January, pick the best-Sharpe square on all data before it; trade that square for the year.
+function walkForward(H,valid){
+  const s=STRATS[S.st],W=H.W,n=D.c.length,sh=S.dir==='ls',starts=[];
+  for(let i=W+2;i<n;i++)if(D.d[i].slice(0,4)!==D.d[i-1].slice(0,4)&&i-(W+1)>=2*D.ppy)starts.push(i);
+  if(!starts.length)return null;
+  const tgt=new Float64Array(n),picks=[],sigs={};
+  starts.forEach((ys,k)=>{const ye=k+1<starts.length?starts[k+1]:n;
+    let best=null,bs=-Infinity;for(const c of valid){const v=stats(c.ret,W+1,ys,D.ppy).sharpe;if(v>bs){bs=v;best=c}}
+    const key=best.a+'|'+best.b,sg=sigs[key]||(sigs[key]=s.sig(best.a,best.b,sh));
+    for(let i=ys;i<ye;i++)tgt[i]=sg[i];picks.push({y:D.d[ys].slice(0,4),c:best,sh:bs,ys,ye})});
+  const r=run(tgt,W,{cost:S.cost,fill:S.fill,light:true});
+  for(const p of picks){p.wf=stats(r.ret,p.ys,p.ye,D.ppy).tot;p.mine=R?stats(R.ret,p.ys,p.ye,D.ppy).tot:NaN;p.hold=stats(R.bh,p.ys,p.ye,D.ppy).tot}
+  return{r,picks,a:starts[0]}}
+function drawWalkForward(H,valid){
+  const el=$('wfsum');if(!R){el.innerHTML='';return}
+  const WF=walkForward(H,valid);
+  if(!WF){el.innerHTML='';$('wfpicks').innerHTML='';$('wfverdict').textContent='Not enough history: walk-forward needs 2 years to learn from before its first pick.';setup($('cwf'));return}
+  const n=D.c.length,a=WF.a,sp=STRATS[S.st].p,nm=k=>sp[k].label.split(' (')[0];
+  const eq=(ret)=>{const e=new Float64Array(n).fill(NaN);e[a-1]=1e4;for(let k=a;k<n;k++)e[k]=e[k-1]*(1+ret[k]);return e};
+  const ew=eq(WF.r.ret),em=eq(R.ret),eh=eq(R.bh);
+  plot($('cwf'),{i0:a-1,i1:n-1,series:[{lab:'Walk-forward',data:ew,color:C.s1},{lab:'Your settings',data:em,color:C.s3},{lab:'Buy & hold',data:eh,color:C.s2}],log:true,yfmt:money,
+    endfmt:o=>money(o.v),tip:i=>`<b>${D.d[i]}</b><span style="color:${C.s1}">■</span> Walk-forward ${money(ew[i])}<br><span style="color:${C.s3}">■</span> Your settings ${money(em[i])}<br><span style="color:${C.s2}">■</span> Buy &amp; hold ${money(eh[i])}`});
+  const sw=stats(WF.r.ret,a,n,D.ppy),sm=stats(R.ret,a,n,D.ppy),shd=stats(R.bh,a,n,D.ppy);
+  const row=(lab,st)=>`<tr><td>${lab}</td><td>${pct(st.cagr)}</td><td>${f2(st.sharpe)}</td><td>${pct0(-st.mdd)}</td><td>${money(1e4*(1+st.tot))}</td></tr>`;
+  el.innerHTML=`<tr><th>${D.d[a]} → ${D.d[n-1]}</th><th>Return / yr</th><th>Sharpe</th><th>Worst drop</th><th>$10k became</th></tr>`+
+    row('Walk-forward (re-optimised every year)',sw)+row(`Your settings (${nm(0)} ${S.a} · ${nm(1)} ${S.b})`,sm)+row('Buy &amp; hold',shd);
+  const d=sw.sharpe-sm.sharpe,dh=sw.sharpe-shd.sharpe;
+  $('wfverdict').innerHTML=`<b>${dh<0?'Optimising lost to buy & hold.':d>0.1?'Optimising helped.':d<-0.1?'Optimising hurt.':'Optimising made little difference.'}</b>`+
+    esc(`Re-picking the best square every year gave a Sharpe of ${f2(sw.sharpe)}, against ${f2(sm.sharpe)} for keeping your settings and ${f2(shd.sharpe)} for buy & hold over the same years.`+
+    (d>0.1&&dh>0?' Check it on other symbols before trusting it: one market is a small sample.':''));
+  $('wfpicks').innerHTML=`<tr><th>Year</th><th>Picked</th><th>Sharpe before</th><th>That year</th><th>Your settings</th><th>Buy &amp; hold</th></tr>`+
+    WF.picks.map(p=>`<tr><td>${p.y}</td><td>${nm(0)} ${p.c.a} · ${nm(1)} ${p.c.b}</td><td>${f2(p.sh)}</td><td class="${p.wf>=0?'pos':'neg'}">${pct(p.wf)}</td><td class="${p.mine>=0?'pos':'neg'}">${pct(p.mine)}</td><td class="${p.hold>=0?'pos':'neg'}">${pct(p.hold)}</td></tr>`).join('');
+}
+
+// ------------------------------------------------------------------ Monte Carlo tab
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function runMC(){
+  if(!R){$('mcexp').textContent='Pick valid settings first.';return}
+  busy(true);setTimeout(()=>{try{MC=simulate();drawMC()}catch(e){$('mcexp').textContent=e.message;MC=null}finally{busy(false)}},10)}
+const mcKey=()=>[S.sym,S.st,S.a,S.b,S.dir,S.fill,S.cost,S.split,D.d.length].join('|');
+function simulate(){
+  const method=$('mcm').value,src=$('mcsrc').value,N=+$('mcn').value,yrs=Math.min(20,Math.max(1,+$('mcy').value||5)),cap=Math.max(1,+$('mccap').value||1e4),
+    L0=Math.max(1,Math.round(+$('mcb').value||20)),rnd=mulberry(+$('mcseed').value||1),[a,b]=windowOf(src,R.W);
+  let steps,draw,paired=false,unit;
+  if(method==='block'){
+    const len=b-a,L=Math.min(L0,len);steps=Math.round(yrs*D.ppy);paired=true;unit='days';
+    draw=(sim)=>{let t=0;return()=>{if(t%L===0)sim.s=a+Math.floor(rnd()*(len-L+1));const k=sim.s+(t%L);t++;return[R.ret[k],R.bh[k]]}}}
+  else{
+    const tr=R.trades.filter(t=>!t.live&&t.i1>=a&&t.i1<b).map(t=>t.r);if(tr.length<5)throw new Error('Fewer than 5 finished trades in that period. Use "Reshuffle days" or a longer period.');
+    const perYr=tr.length/((b-a)/D.ppy);steps=Math.max(1,Math.round(perYr*yrs));unit='trades';
+    draw=()=>()=>[tr[Math.floor(rnd()*tr.length)],0]}
+  const M=Math.min(steps,240),at=Array.from({length:M+1},(_,k)=>Math.round(k*steps/M));
+  const paths=Array.from({length:M+1},()=>new Float64Array(N)),hold=Array.from({length:M+1},()=>new Float64Array(N));
+  const fin=new Float64Array(N),finH=new Float64Array(N),mdd=new Float64Array(N);
+  for(let s=0;s<N;s++){const next=draw({s:0});let e=cap,eh=cap,pk=cap,dd=0,q=0;
+    paths[0][s]=cap;hold[0][s]=cap;q=1;
+    for(let t=1;t<=steps;t++){const [r,rh]=next();e*=1+r;eh*=1+rh;if(e>pk)pk=e;const d=1-e/pk;if(d>dd)dd=d;
+      while(q<=M&&at[q]===t){paths[q][s]=e;hold[q][s]=eh;q++}}
+    fin[s]=e;finH[s]=eh;mdd[s]=dd}
+  const Q=[.05,.25,.5,.75,.95],qs=arr=>{const s=Float64Array.from(arr).sort();return Q.map(p=>s[Math.min(s.length-1,Math.floor(p*(s.length-1)+.5))])};
+  const band=paths.map(qs),hmed=hold.map(h=>qs(h)[2]);
+  let lose=0,beat=0,big=0;for(let s=0;s<N;s++){if(fin[s]<cap)lose++;if(fin[s]>finH[s])beat++;if(mdd[s]>=.3)big++}
+  return{key:mcKey(),method,src,N,yrs,cap,steps,M,at,band,hmed,paired,unit,fin,mdd,pLose:lose/N,pBeat:beat/N,pBig:big/N,fq:qs(fin),dq:qs(mdd),win:[a,b],block:Math.min(L0,b-a)}}
+function drawMC(){
+  if(!MC){runMC();return}
+  const M=MC,[a,b]=M.win;
+  $('mcexp').textContent=(M.method==='block'
+    ?`Each simulation glues together random ${M.block}-day stretches of this strategy's daily results from ${D.d[a]} to ${D.d[b-1]}, until it has ${M.yrs} years. Blocks keep the streaks and calm/wild spells that single days would lose. Buy & hold gets the same stretches, so the two are compared fairly.`
+    :`Each simulation draws ${M.steps} trades (the strategy's pace over ${M.yrs} years) at random from its ${R.trades.filter(t=>!t.live&&t.i1>=a&&t.i1<b).length} finished trades between ${D.d[a]} and ${D.d[b-1]}. Drops inside a trade are not seen, so worst-drop numbers are on the low side.`)+` ${M.N.toLocaleString()} runs, seed ${$('mcseed').value}.`;
+  const cols=M.band.map((_,k)=>k),get=q=>Float64Array.from(M.band.map(v=>v[q]));
+  const p5=get(0),p25=get(1),p50=get(2),p75=get(3),p95=get(4),hm=Float64Array.from(M.hmed);
+  const series=[{lab:'Median',data:p50,color:C.s1,dot:1}].concat(M.paired?[{lab:'Buy & hold median',data:hm,color:C.s2,dash:[5,4]}]:[]);
+  $('fanleg').innerHTML=`<span><i style="background:rgba(51,140,237,.25);height:10px"></i>5–95% of runs</span><span><i style="background:rgba(51,140,237,.5);height:10px"></i>25–75%</span><span><i style="background:${C.s1}"></i>Median</span>`+(M.paired?`<span><i style="background:${C.s2}"></i>Buy &amp; hold median</span>`:'');
+  const xlab=k=>M.unit==='days'?(M.at[k]/D.ppy).toFixed(M.yrs<=3?1:0)+'y':'#'+M.at[k];
+  plot($('cfan'),{i0:0,i1:M.M,series,bands:[{lo:p5,hi:p95,fill:'rgba(51,140,237,.18)'},{lo:p25,hi:p75,fill:'rgba(51,140,237,.36)'}],log:true,yfmt:money,hline:M.cap,
+    endfmt:o=>money(o.v),
+    xticks:(i0,i1)=>{const out=[],seen=new Set();for(let k=i0;k<=i1;k+=Math.max(1,Math.round(M.M/8))){const l=xlab(k);if(!seen.has(l)){seen.add(l);out.push([k,l])}}return out},
+    tip:k=>`<b>${M.unit==='days'?'After '+(M.at[k]/D.ppy).toFixed(1)+' years':'After '+M.at[k]+' trades'}</b>Best 5%: above ${money(p95[k])}<br>Upper quarter: ${money(p75[k])}<br>Median: ${money(p50[k])}<br>Lower quarter: ${money(p25[k])}<br>Worst 5%: below ${money(p5[k])}`+(M.paired?`<br><span style="color:${C.s2}">■</span> Buy &amp; hold median ${money(hm[k])}`:'')});
+  const tile=(lab,big,small)=>`<div class="kpi"><span>${lab}</span><b>${big}</b><small>${small}</small></div>`;
+  $('mckpi').innerHTML=[
+    tile('Chance of a loss',pct0(M.pLose),`ends below ${money(M.cap)}`),
+    tile('Median end',money(M.fq[2]),`${pct(Math.pow(M.fq[2]/M.cap,1/M.yrs)-1)}/yr`),
+    tile('Bad case (1 in 20)',money(M.fq[0]),'5% of runs end lower'),
+    tile('Good case (1 in 20)',money(M.fq[4]),'5% of runs end higher'),
+    tile('Typical worst drop',pct0(-M.dq[2]),'median run'),
+    tile('Bad-case worst drop',pct0(-M.dq[4]),'1 run in 20 is worse'),
+    tile('Chance of a 30% drop',pct0(M.pBig),'at some point'),
+  ].concat(M.paired?[tile('Beats buy & hold',pct0(M.pBeat),'same stretches, paired')]:[]).join('');
+  // histogram of end values
+  const {x,w,h}=setup($('chist')),P={l:8,r:64,t:8,b:22},s=Float64Array.from(M.fin).sort(),lo=s[Math.floor(s.length*.01)],hi=s[Math.floor(s.length*.99)];
+  const nb=36,bw=(hi-lo)/nb||1,cnt=new Array(nb).fill(0);for(const v of M.fin){const k=Math.min(nb-1,Math.max(0,Math.floor((v-lo)/bw)));cnt[k]++}
+  const top=Math.max(...cnt),pw=w-P.l-P.r,ph=h-P.t-P.b,cw=pw/nb,bars=[];
+  x.strokeStyle=C.grid;x.fillStyle=C.ax;x.textBaseline='middle';x.textAlign='left';
+  for(const v of niceTicks(0,top,3)){const y=Math.round(P.t+ph-v/top*ph)+.5;x.beginPath();x.moveTo(P.l,y);x.lineTo(P.l+pw,y);x.stroke();x.fillText(v+' runs',P.l+pw+6,y)}
+  for(let k=0;k<nb;k++){const b0=lo+k*bw,hh=cnt[k]/top*ph,x0=P.l+k*cw;x.fillStyle=b0+bw<=M.cap?C.neg:C.s1;
+    if(hh>0){x.beginPath();x.roundRect?x.roundRect(x0+1,P.t+ph-hh,cw-2,hh,[3,3,0,0]):x.rect(x0+1,P.t+ph-hh,cw-2,hh);x.fill()}
+    bars.push({x0,b0,b1:b0+bw,n:cnt[k],first:k===0,last:k===nb-1})}
+  x.textBaseline='alphabetic';x.textAlign='center';x.fillStyle=C.ax;
+  for(const v of niceTicks(lo,hi,5)){const xx=P.l+(v-lo)/(hi-lo)*pw;if(xx<P.l+20||xx>P.l+pw-20)continue;x.fillText(money(v),xx,h-6)}
+  if(M.cap>lo&&M.cap<hi){const xx=Math.round(P.l+(M.cap-lo)/(hi-lo)*pw)+.5;x.strokeStyle='rgba(236,233,255,.6)';x.setLineDash([3,3]);x.beginPath();x.moveTo(xx,P.t);x.lineTo(xx,P.t+ph);x.stroke();x.setLineDash([]);x.fillStyle=C.tx;x.textAlign='left';x.fillText('start',xx+4,P.t+10)}
+  const cv=$('chist');cv._bars=bars;cv._cw=cw;
+  if(!cv._hv){cv._hv=1;cv.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,o=(cv._bars||[]).find(b=>mx>=b.x0&&mx<b.x0+cv._cw);
+    if(!o){$('tip').style.display='none';return}showTip(`<b>${o.first?money(o.b1)+' or less':o.last?money(o.b0)+' or more':money(o.b0)+' – '+money(o.b1)}</b>${o.n} runs (${pct0(o.n/MC.N,1)})`,e.clientX,e.clientY)});
+    cv.addEventListener('pointerleave',()=>{$('tip').style.display='none'})}
+}
+
+// ------------------------------------------------------------------ wiring
+function init(){
+  fillStrats();readHash();
+  $('load').onclick=()=>loadSym($('sym').value);
+  $('sym').addEventListener('change',()=>{if($('sym').value.trim().toUpperCase()!==S.sym)loadSym($('sym').value)});
+  $('strat').onchange=()=>{S.st=$('strat').value;const s=STRATS[S.st];S.a=s.p[0].def;S.b=s.p[1].def;MC=null;refresh();
+    if(D&&D.c.length<gridWarm(S.st)+80)setStatus(`Only ${D.c.length} days of history — this strategy needs ${gridWarm(S.st)+80}.`,true)};
+  const num=(id,k)=>$(id).addEventListener('change',()=>{const v=+$(id).value;if(isFinite(v)&&v>=0){S[k]=k==='a'||(k==='b'&&STRATS[S.st].p[1].grid[0]>=3)?Math.max(1,Math.round(v)):v;MC=null;refresh()}});
+  num('p1','a');num('p2','b');num('cost','cost');
+  $('split').addEventListener('input',()=>{S.split=+$('split').value;MC=null;refresh()});
+  for(const id of['dir','fill'])$(id).addEventListener('click',e=>{const v=e.target.dataset&&e.target.dataset.v;if(v){S[id]=v;MC=null;refresh()}});
+  $('per').addEventListener('click',e=>{const v=e.target.dataset&&e.target.dataset.v;if(v){S.per=v;refresh()}});
+  $('rng').addEventListener('click',e=>{const v=e.target.dataset&&e.target.dataset.v;if(v!=null){S.rng=+v;refresh()}});
+  $('tabs').addEventListener('click',e=>{const t=e.target.dataset&&e.target.dataset.t;if(t){S.tab=t;refresh()}});
+  $('metric').onchange=()=>{S.metric=$('metric').value;refresh()};
+  $('mcrun').onclick=()=>{MC=null;runMC()};
+  for(const id of['mcm','mcsrc','mcn'])$(id).addEventListener('change',()=>{MC=null;runMC()});
+  let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(refresh,150)});
+  addEventListener('hashchange',()=>{const old=S.sym;readHash();if(S.sym!==old)loadSym(S.sym,location.hash.includes('cost='));else refresh()});
+  loadSym(S.sym,location.hash.includes('cost='));
+}
+window.Studio={STRATS,run,stats,ema,vwap:n=>VW(n),get D(){return D},set D(v){D=v;MEMO={};HM=null},S,refresh,windowOf,splitIdx,gridWarm,
+  wf:()=>{const H=computeHeat();return walkForward(H,H.cells.filter(Boolean))}};
+init();
+</script>
+</body>
+</html>

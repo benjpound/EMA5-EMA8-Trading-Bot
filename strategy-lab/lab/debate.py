@@ -12,7 +12,7 @@ import os
 import time
 
 from .core import FAMS, FNAME, SPEC
-from .llm import LimitReached, extract_json
+from .llm import LimitReached, LoginNeeded, extract_json
 
 AGENT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents")
 
@@ -89,7 +89,7 @@ def _ask(lab, chat, agent, user, expect):
                          "coach": "turning reflections into playbook rules"}.get(task, "thinking"))
     try:
         reply = chat(system_prompt(lab, agent), user)
-    except LimitReached:
+    except (LimitReached, LoginNeeded):
         raise
     except Exception as e:
         lab.log(agent, f"API error: {type(e).__name__}: {str(e)[:160]}", "bad")
@@ -240,6 +240,11 @@ def run_session(lab, chat, cfg, deadline=None):
     except LimitReached as e:
         lab.log("chair", f"Usage limit reached ({str(e)[:80]}). Debates stop for this run and resume next run.", "bad")
         lab.S["meta"]["limit_hit"] = lab.today
+        return "LIMIT"
+    except LoginNeeded:
+        lab.log("chair", "Claude sign-in expired, so debates stop. Research carries on. Close this window and double-click "
+                "start-lab.bat: it will sign you in again.", "bad")
+        lab.S["meta"]["claude_ok"] = False
         return "LIMIT"
     except Exception as e:
         lab.log("chair", f"Debate failed: {type(e).__name__}: {str(e)[:100]}", "bad")

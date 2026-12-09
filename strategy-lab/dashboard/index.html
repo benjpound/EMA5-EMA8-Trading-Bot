@@ -93,6 +93,35 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
 #tst canvas{width:100%;height:150px;display:block;margin:6px 0}
 #tst .note{color:var(--mut);font-size:11px;margin:4px 0}
 @media(max-width:1100px){#tst{inset:70px 12px 60px 12px}}
+#core{position:fixed;inset:70px 380px 60px 290px;background:rgba(10,6,32,.97);border:1px solid var(--line);border-radius:14px;padding:14px 16px;overflow:auto;display:none;backdrop-filter:blur(8px);z-index:7}
+#core h2{margin:0 0 4px;font-size:16px}#core .x{float:right;cursor:pointer;color:var(--mut)}
+#core .form{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:8px 0;font-size:12px;color:var(--mut)}
+#core input,#core select{background:#14103a;color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:4px 6px;font:inherit;font-size:12px}
+#core input[type=number]{width:70px}
+#core table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+#core th,#core td{padding:4px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,.07)}
+#core th:first-child,#core td:first-child{text-align:left}#core th{color:var(--mut);font-size:10px;text-transform:uppercase}
+#core .ck{display:inline-block;margin:3px 10px 3px 0;font-size:12px}
+#core .edge{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:12.5px}
+#core canvas{width:100%;height:150px;display:block;margin:6px 0}
+#core .note{color:var(--mut);font-size:11px;margin:4px 0}
+@media(max-width:1100px){#core{inset:70px 12px 60px 12px}}
+#core .hold span{display:inline-block;margin:3px 8px 3px 0;padding:3px 8px;border:1px solid var(--line);border-radius:999px;font-size:12px}
+#cry{position:fixed;inset:70px 380px 60px 290px;background:rgba(10,6,32,.97);border:1px solid var(--line);border-radius:14px;padding:14px 16px;overflow:auto;display:none;backdrop-filter:blur(8px);z-index:7}
+#cry h2{margin:0 0 4px;font-size:16px}#cry .x{float:right;cursor:pointer;color:var(--mut)}
+#cry .form{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:8px 0;font-size:12px;color:var(--mut)}
+#cry input,#cry select{background:#14103a;color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:4px 6px;font:inherit;font-size:12px}
+#cry input[type=number]{width:70px}
+#cry table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+#cry th,#cry td{padding:4px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,.07)}
+#cry th:first-child,#cry td:first-child{text-align:left}#cry th{color:var(--mut);font-size:10px;text-transform:uppercase}
+#cry .ck{display:inline-block;margin:3px 10px 3px 0;font-size:12px}
+#cry .edge{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:12.5px}
+#cry canvas{width:100%;height:150px;display:block;margin:6px 0}
+#cry .note{color:var(--mut);font-size:11px;margin:4px 0}
+@media(max-width:1100px){#cry{inset:70px 12px 60px 12px}}
+#cry .hold span{display:inline-block;margin:3px 8px 3px 0;padding:3px 8px;border:1px solid var(--line);border-radius:999px;font-size:12px}
+#cry .on{color:#34d399;font-weight:600}#cry .off{color:var(--mut)}
 #err{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:var(--bg);z-index:9}
 @media(max-width:1100px){#feedbox{display:none}#ticker{right:12px}}
 </style>
@@ -110,6 +139,9 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
   <div class="kpi"><span>Vault P&amp;L</span><b id="k_book">-</b></div>
   <div class="sp"></div>
   <span class="chip" id="conn">connecting...</span><span class="chip" id="upd"></span>
+  <a class="btn" href="/studio" target="_blank" rel="noopener" title="Backtest EMA and VWAP rules, heat maps and Monte Carlo">✦ Strategy Studio</a>
+  <button class="btn" id="crybtn">Crypto edge</button>
+  <button class="btn" id="corebtn">Core portfolio</button>
   <button class="btn" id="tstbtn">Test a strategy</button>
   <button class="btn" id="plbtn">P/L calculator</button>
   <button class="btn" id="teambtn">Team &amp; jobs</button>
@@ -121,6 +153,8 @@ a.btn:hover,button.btn:hover{border-color:#a78bfa}
 <div id="team"></div>
 <div id="pl"></div>
 <div id="tst"></div>
+<div id="core"></div>
+<div id="cry"></div>
 <div id="ticker">Waiting for the lab...</div>
 <div id="err"><div><h2>This view needs WebGL</h2><p>Your browser could not start 3D graphics.</p><a class="btn" href="/classic">Open the tables view instead</a></div></div>
 
@@ -495,10 +529,77 @@ async function runTest(){
  <div class="note">A strategy has a real statistical edge only when the deflated figure is high. Most simple rules on one index do not get there: what they can do is cut drawdowns. Live trading adds slippage and decay on top, so treat even a pass as a hypothesis for paper trading, not as money.</div>`;
  const cv=document.getElementById('tp_cv');drawTwo(cv,r.curve.s,r.curve.bh,r.curve.marks);
 }
-function drawTwo(c,a,b,marks){const dpr=devicePixelRatio||1,w=c.clientWidth||500,h=150;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
- const all=[...a,...b];const lo=Math.log(Math.min(...all)),hi=Math.log(Math.max(...all));const X=(i,n)=>4+(w-8)*i/(n-1),Y=v=>h-6-(h-12)*(Math.log(v)-lo)/(hi-lo||1);
+function drawTwo(c,a,b,marks){drawLines(c,[[b,'#9a92cf'],[a,'#34d399']],marks)}
+function drawLines(c,series,marks){const dpr=devicePixelRatio||1,w=c.clientWidth||500,h=150;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
+ const all=series.flatMap(s=>s[0]);const lo=Math.log(Math.min(...all)),hi=Math.log(Math.max(...all));const X=(i,n)=>4+(w-8)*i/(n-1),Y=v=>h-6-(h-12)*(Math.log(v)-lo)/(hi-lo||1);
  x.strokeStyle='#3a2f7a';x.setLineDash([4,4]);for(const m of marks){x.beginPath();x.moveTo(4+(w-8)*m,4);x.lineTo(4+(w-8)*m,h-4);x.stroke()}x.setLineDash([]);
- for(const [v,col] of [[b,'#9a92cf'],[a,'#34d399']]){x.strokeStyle=col;x.lineWidth=1.6;x.beginPath();v.forEach((y,i)=>x[i?'lineTo':'moveTo'](X(i,v.length),Y(y)));x.stroke()}}
+ for(const [v,col] of series){x.strokeStyle=col;x.lineWidth=1.6;x.beginPath();v.forEach((y,i)=>x[i?'lineTo':'moveTo'](X(i,v.length),Y(y)));x.stroke()}}
+async function showCrypto(){
+ const el=document.getElementById('cry');el.style.display='block';
+ let r;try{r=await (await fetch('/api/crypto')).json()}catch(e){r={error:e.message}}
+ if(el.style.display!=='block')return;
+ const head='<span class="x" onclick="this.parentNode.style.display=\'none\'">✕</span><h2>Crypto edge: 28-day trend</h2>';
+ if(r.loading){el.innerHTML=head+'<div class="note">Downloading coin prices (first time only)…</div>';setTimeout(()=>{if(el.style.display==='block')showCrypto()},4000);return}
+ if(r.error){el.innerHTML=head+'<div class="neg">Could not build it: '+esc(r.error)+'</div><div class="note">It needs internet once to download prices from Yahoo Finance.</div>';return}
+ const T=r.table['2020-today'],R3=r.table['2023-today']||T;
+ const prow=(nm,x)=>`<tr><td>${nm}</td><td class="${cl(x.trend.cagr)}"><b>${pc(x.trend.cagr)}</b></td><td>${f2(x.trend.sharpe)}</td><td class="neg">${pc(x.trend.mdd)}</td><td class="${cl(x.hold.cagr)}">${pc(x.hold.cagr)}</td><td>${f2(x.hold.sharpe)}</td><td class="neg">${pc(x.hold.mdd)}</td><td class="${cl(x.alpha)}">${pc(x.alpha)}</td><td>${x.t.toFixed(1)}</td></tr>`;
+ el.innerHTML=head+`<div class="note">Split the crypto money equally across ${r.coins.length} coins Alpaca can trade. Hold a coin while its price is above where it was ${r.lookback} days ago, otherwise cash. Checked once a day; costs ${(r.cost*100).toFixed(2)}% per trade. Prices to ${r.asof}. Paper only.</div>
+ <div class="edge"><b>Why this one.</b> It is the only rule of 18 tested that passed the pre-registered edge test. On 22 coins it had never seen it beat holding them by about 51% a year (t 3.8, needed 2.4), on 21 of 22 coins, and still at double costs.
+ On the coins below since 2020: <b class="${cl(T.alpha)}">${pc(T.alpha)} a year</b> above what its market exposure explains (t ${T.t.toFixed(1)}).
+ <br><b>The catch.</b> The edge is mostly sidestepping crashes. It still fell ${pc(T.trend.mdd)} at worst, it lags in booms, and since 2023 the edge is smaller and not yet statistically sure (t ${R3.t.toFixed(1)}). Only put in money you could see halve.</div>
+ <canvas id="cry_cv"></canvas><div class="note"><span style="color:#34d399">━ trend rule</span> &nbsp; <span style="color:#9a92cf">━ buy and hold the same coins</span> &nbsp; log scale from 2020</div>
+ <table><tr><th>Period</th><th>Trend per year</th><th>Sharpe</th><th>Worst drop</th><th>Hold per year</th><th>Sharpe</th><th>Worst drop</th><th>Edge per year</th><th>t</th></tr>
+ ${prow('2020-today',T)}${prow('2023-today',R3)}
+ <tr><td>Since ${r.since}</td><td class="${cl(r.forward.trend)}">${pc(r.forward.trend)}</td><td></td><td></td><td class="${cl(r.forward.hold)}">${pc(r.forward.hold)}</td><td></td><td></td><td></td><td></td></tr></table>
+ <div class="note">"Since ${r.since}" is the clean forward test: nothing was chosen with those prices.</div>
+ <table><tr><th>Year</th>${r.years.map(y=>`<th>${y.year}</th>`).join('')}</tr>
+ <tr><td>Trend rule</td>${r.years.map(y=>`<td class="${cl(y.trend)}">${pc(y.trend)}</td>`).join('')}</tr>
+ <tr><td>Buy and hold</td>${r.years.map(y=>`<td class="${cl(y.hold)}">${pc(y.hold)}</td>`).join('')}</tr></table>
+ <h3 style="margin:10px 0 4px">What it holds now: ${pc(r.invested)} in coins, ${pc(1-r.invested)} in cash</h3>
+ <table><tr><th>Coin</th><th>Price</th><th>Last ${r.lookback} days</th><th>Rule says</th><th>Share</th></tr>
+ ${r.coins.map(c=>`<tr><td>${esc(c.alpaca)}</td><td>${c.price<1?c.price.toPrecision(3):c.price.toLocaleString(undefined,{maximumFractionDigits:2})}</td><td class="${cl(c.ret28)}">${pc(c.ret28)}</td><td class="${c.hold?'on':'off'}">${c.hold?'HOLD':'cash'}</td><td>${c.hold?pc(c.weight):'–'}</td></tr>`).join('')}</table>
+ <div id="cry_bot"></div>
+ <div class="note">Full tests: reports/edge_hunt.md, edge_hunt3.md, and tools/edge_hunt3_robustness.py.</div>`;
+ drawLines(document.getElementById('cry_cv'),[[r.curve.hold,'#9a92cf'],[r.curve.trend,'#34d399']],[]);
+ let b;try{b=await (await fetch('/api/cryptobot')).json()}catch(e){b={none:true}}
+ const box=document.getElementById('cry_bot');if(!box)return;
+ if(b.none){box.innerHTML=`<h3 style="margin:12px 0 4px">Your Alpaca paper account</h3><div class="edge">Not trading yet. 1) Make a free paper account at app.alpaca.markets and generate <b>paper</b> API keys. 2) Double-click <b>set-alpaca-keys.bat</b> in the strategy-lab folder and type them there (never paste keys into a chat). 3) Double-click <b>start-crypto-bot.bat</b> and leave it open: it trades once a day just after 00:00 UTC.</div>`;return}
+ const sn=b.snapshots||[],last=sn[sn.length-1],nav=last?last.nav:b.budget,ret=nav/b.budget-1,run=(b.runs||[]).slice(-1)[0];
+ const ords=(b.orders||[]).slice(-12).reverse();
+ box.innerHTML=`<h3 style="margin:12px 0 4px">Your Alpaca paper account ${esc(b.account||'')}</h3>
+ <div class="edge">Crypto budget ${b.budget.toLocaleString()} USD, started ${esc(b.started.slice(0,10))}. Worth now <b class="${cl(ret)}">${nav.toLocaleString(undefined,{maximumFractionDigits:0})} USD (${pc(ret)})</b>.
+ The backtest rule since ${esc(r.since)}: <b class="${cl(r.forward.trend)}">${pc(r.forward.trend)}</b>; holding the coins: ${pc(r.forward.hold)}.
+ Last run ${run?esc(run.t.replace('T',' ').slice(0,16))+' UTC for the '+esc(run.date)+' close, '+run.orders+' orders'+(run.errors?`, <span class="neg">${run.errors} failed</span>`:''):'never'}.
+ Holding: ${Object.keys(b.holdings||{}).length?Object.entries(b.holdings).map(([k,v])=>esc(k)+' '+Math.round(v).toLocaleString()).join(', '):'nothing (all cash)'}.</div>
+ ${sn.length>1?'<canvas id="bot_cv"></canvas><div class="note"><span style="color:#34d399">━ paper account crypto sleeve</span></div>':''}
+ ${ords.length?`<table><tr><th>When (UTC)</th><th>Coin</th><th>Side</th><th>Amount</th><th>Filled at</th><th>Status</th></tr>${ords.map(o=>`<tr><td>${esc(o.t.replace('T',' ').slice(0,16))}</td><td>${esc(o.coin)}</td><td class="${o.side==='buy'?'pos':'neg'}">${o.side}</td><td>${o.notional?o.notional.toLocaleString()+' USD':(o.qty||0).toPrecision(4)+' coins'}</td><td>${o.filled_price?o.filled_price.toPrecision(6):'–'}</td><td class="${o.error?'neg':''}">${esc(o.error?o.error.slice(0,60):(o.status||''))}</td></tr>`).join('')}</table>`:''}`;
+ if(sn.length>1)drawLines(document.getElementById('bot_cv'),[[sn.map(x=>x.nav),'#34d399']],[]);
+}
+document.getElementById('crybtn').onclick=()=>{const el=document.getElementById('cry');if(el.style.display==='block')el.style.display='none';else showCrypto()};
+async function showCore(){
+ const el=document.getElementById('core');el.style.display='block';
+ let r;try{r=await (await fetch('/api/core')).json()}catch(e){r={error:e.message}}
+ if(el.style.display!=='block')return;
+ const head='<span class="x" onclick="this.parentNode.style.display=\'none\'">✕</span><h2>Core portfolio</h2>';
+ if(r.loading){el.innerHTML=head+'<div class="note">Downloading 30 years of ETF prices (first time only, about a minute)…</div>';setTimeout(()=>{if(el.style.display==='block')showCore()},4000);return}
+ if(r.error){el.innerHTML=head+'<div class="neg">Could not build it: '+esc(r.error)+'</div><div class="note">It needs internet once to download prices from Yahoo Finance and the T-bill rate from FRED.</div>';return}
+ const T=r.table,A=r.alpha_holdout,h=T.core.holdout,sp=T.sp500.holdout,pcx=v=>v==null?'–':pc(v);
+ const row=(nm,k)=>{const t=T[k],d=t.design,o=t.holdout,f=t.forward;return `<tr><td>${nm}</td><td>${pcx(d&&d.cagr)}</td><td>${d?f2(d.sharpe):'–'}</td><td class="neg">${pcx(d&&d.mdd)}</td><td class="${cl(o.cagr)}"><b>${pc(o.cagr)}</b></td><td><b>${f2(o.sharpe)}</b></td><td class="neg">${pc(o.mdd)}</td><td class="${cl(t.forward_return)}">${pc(t.forward_return)}</td></tr>`};
+ const yrs=r.curve.dates,i13=yrs.findIndex(d=>d>='2013-01-01');
+ el.innerHTML=head+`<div class="note">Six rules that each passed on 1991-2012, mixed by a rule fixed before looking at later years, then judged once on ${r.periods.holdout[0].slice(0,4)}-today. Prices to ${r.asof}. Paper only.</div>
+ <div class="edge"><b>Verdict.</b> On the years it never saw it made <b class="${cl(h.cagr)}">${pc(h.cagr)} a year</b> with a worst drop of <b>${pc(h.mdd)}</b> (S&amp;P: ${pc(sp.cagr)} a year, worst drop ${pc(sp.mdd)}). The chance its profit over cash is luck is ${pc(1-h.psr)}.
+ It did <b>not</b> beat simply holding the S&amp;P: return the S&amp;P does not explain ${(A.alpha*100).toFixed(1)}% a year (t ${A.t.toFixed(1)}). So it is a steadier way to own markets, not an edge over them. Nothing in the study beat the S&amp;P after costs on those years, including pairs trading.</div>
+ <canvas id="core_cv"></canvas><div class="note"><span style="color:#34d399">━ core</span> &nbsp; <span style="color:#9a92cf">━ S&amp;P 500</span> &nbsp; <span style="color:#f59e0b">━ 60/40 stocks/bonds</span> &nbsp; log scale from 1991, dashed line: start of the unseen years</div>
+ <table><tr><th></th><th>1991-2012 per year</th><th>Sharpe</th><th>Worst drop</th><th>${r.periods.holdout[0].slice(0,4)}-today per year</th><th>Sharpe</th><th>Worst drop</th><th>Since ${r.since}</th></tr>
+ ${row('Core portfolio','core')}${row('S&amp;P 500','sp500')}${row('60/40','6040')}</table>
+ <div class="note">"Since ${r.since}" is the only fully clean test: the lab started tracking on that day, so nothing was chosen with those prices.</div>
+ <h3 style="margin:10px 0 4px">What it would hold now</h3><div class="hold">${Object.entries(r.hold).map(([k,v])=>`<span><b>${k}</b> ${pc(v)}</span>`).join('')}<span><b>Cash / T-bills</b> ${pc(r.cash)}</span></div>
+ <table><tr><th>Sleeve</th><th>Share</th><th style="text-align:left">Rule</th><th>Unseen years per year</th><th>Sharpe</th><th>Holding now</th></tr>
+ ${r.sleeves.map(s=>`<tr><td>${esc(s.name)}</td><td>${pc(s.share)}</td><td style="text-align:left;white-space:normal" class="dim">${esc(s.how)}</td><td class="${cl(s.hold.cagr)}">${pc(s.hold.cagr)}</td><td>${f2(s.hold.sharpe)}</td><td class="dim">${Object.keys(s.now).join(', ')||'cash'}</td></tr>`).join('')}</table>
+ <div class="note">Costs: 5 bp per trade side, trades at the next close, idle cash earns the T-bill rate. Full study: reports/edge_research.md.</div>`;
+ drawLines(document.getElementById('core_cv'),[[r.curve['6040'],'#f59e0b'],[r.curve.sp500,'#9a92cf'],[r.curve.core,'#34d399']],i13>0?[i13/(yrs.length-1)]:[]);
+}
+document.getElementById('corebtn').onclick=()=>{const el=document.getElementById('core');if(el.style.display==='block')el.style.display='none';else showCore()};
 document.getElementById('tstbtn').onclick=()=>{const el=document.getElementById('tst');if(el.style.display==='block')el.style.display='none';else showTester()};
 function showDetail(refresh){
  const s=S&&S.strategies.find(x=>x.id===sel),d=document.getElementById('detail');if(!s){d.style.display='none';return}
