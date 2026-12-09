@@ -176,6 +176,7 @@ To open it on its own, run `python -m lab.serve`, then go to `/studio`.
   - VWAP snap-back, which buys a stretch below the VWAP.
 
   Each rule runs long-or-cash or long-or-short, and orders fill at the next open or the next close. The page shows candles with the indicators and buy/sell marks, growth of $10,000 against buy & hold, and every trade.
+- **Walk-forward optimiser** (in the heat-map tab): every January it re-picks the best square using only the years before, then trades it for that year. It compares the result with your settings and with buy & hold. This shows what optimising would really have earned.
 - **Heat map**: every pair of settings is tested twice, on the training years (where you would pick) and on the unseen years after. The colours compare each setting with buy & hold in the same years. A real edge stays blue on the right-hand map. The luck check estimates how much the best of all those tries would stand out by chance alone, allowing for how alike neighbouring settings are. It then says whether the best training setting held up, faded, or could be luck.
 - **Monte Carlo** reshuffles the strategy's history in blocks of days, or reshuffles its trades. It shows:
   - the spread of outcomes over the next years (a fan chart);
@@ -255,6 +256,41 @@ Alpaca can trade. Hold a coin while its price is above where it was 28 days ago,
 | Edge (t) | 2.4 | 1.0, not yet statistically sure |
 
 Paper trade it before anything else.
+
+### Round 4: can tuning improve it? (No, so the rule stays as it is)
+
+`tools/optimise_crypto.py` was pre-registered (committed before it was run) and writes `reports/optimise_crypto.md`.
+
+It tried 56 settings:
+- momentum lookbacks from 7 to 112 days;
+- price above EMA;
+- EMA crosses;
+- price above VWAP;
+- two blends;
+- each of the above with and without volatility targeting.
+
+Five candidates were tested on 2018 to today and had to beat the frozen 28-day rule.
+
+Results on the 19 Alpaca coins, 2018 to today:
+
+| | Return/yr | Sharpe | Worst drop | Alpha over frozen rule |
+|---|---|---|---|---|
+| Frozen 28-day rule (the bot) | +33.2% | 0.77 | 65% | – |
+| Walk-forward, re-picked every January | +18.0% | 0.62 | 54% | -0.5% (t -0.1) |
+| Walk-forward, picked on the last 3 years | +26.5% | 0.77 | 58% | +5.1% (t 0.7) |
+| 28-day + volatility target | +23.5% | 0.76 | 42% | +1.1% (t 0.3) |
+| Best of all 56 in hindsight (not a real option) | +27.8% | 0.88 | 40% | +5.5% (t 1.3) |
+| Buy and hold | +10.5% | 0.50 | 87% | |
+
+- **Nothing passed** (bar: t 2.33).
+  - Re-optimising every year did no better than the fixed rule, and was worse on the other 28 cached coins.
+  - Even perfect hindsight only adds about 0.1 of Sharpe.
+  - So the 28-day rule is already about as good as this family gets, and the bot keeps it unchanged.
+- **Volatility targeting is a risk dial, not an edge.** It cuts each coin's position when the coin is unusually wild, which changes the trade-off but not the risk-adjusted return:
+  - same Sharpe;
+  - worst drop 65% → 42% (61% → 39% on the other coins);
+  - return about 10 points a year lower.
+- **The test's simulator** matches `cryptotrend.pooled` exactly, on every day since 2014.
 
 ## Paper trading the crypto edge on Alpaca
 

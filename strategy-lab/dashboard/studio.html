@@ -164,6 +164,14 @@ th:first-child,td:first-child{text-align:left}
       <div class="luck" id="luck"></div>
       <div class="verdict" id="verdict"></div>
     </div>
+    <div class="card chartcard">
+      <div class="chead"><h3>Walk-forward optimiser</h3><div class="legend"><span><i style="background:var(--s1)"></i>Walk-forward</span><span><i style="background:var(--s3)"></i>Your settings</span><span><i style="background:var(--s2)"></i>Buy &amp; hold</span></div></div>
+      <div class="note" style="margin:0 0 8px">Every January it picks the square with the best Sharpe on all the years before, then trades it for that year. This is what optimising would really have earned, with no hindsight. It starts once there are 2 years to learn from.</div>
+      <canvas id="cwf" style="height:240px"></canvas>
+      <div class="tbl" style="margin-top:10px;max-height:none"><table id="wfsum"></table></div>
+      <div class="verdict" id="wfverdict"></div>
+      <div class="tbl" style="margin-top:10px"><table id="wfpicks"></table></div>
+    </div>
   </section>
 
   <section class="pane" id="pane-mc">
@@ -485,7 +493,7 @@ function computeHeat(){
     cells.push({i,j,a,b,ret:r.ret,tr:{s:tr,t:countIn(r.entries,W+1,sp)/tr.yrs},te:{s:te,t:countIn(r.entries,sp,n)/te.yrs}})}
   const r0=run(new Float64Array(n),W,{cost:S.cost,fill:S.fill,light:true});
   HM={g1,g2,cells,W,sp,rho:avgCorr(cells.filter(Boolean).map(c=>c.ret),W+1,sp),bhtr:stats(r0.bh,W+1,sp,D.ppy),bhte:stats(r0.bh,sp,n,D.ppy)};
-  for(const c of cells)if(c)delete c.ret;HMKEY=key;return HM}
+  HMKEY=key;return HM}
 // Average correlation of the settings' daily results on the training years: neighbouring settings trade almost alike,
 // so they are not independent tries, and luck has less room to make one of them stand out.
 function avgCorr(rets,a,b){
@@ -511,6 +519,7 @@ function drawHeat(){
   drawGrid($('hm1'),H,'tr',m,lim,best);drawGrid($('hm2'),H,'te',m,lim,best);
   drawKey(m,lim);
   luckPanel(H,best,valid);
+  drawWalkForward(H,valid);
   }finally{busy(false)}},10)}
 function drawGrid(cv,H,side,m,lim,best){
   const {x,w,h}=setup(cv),s=STRATS[S.st],P={l:44,r:6,t:6,b:34},nc=H.g1.length,nr=H.g2.length,cw=(w-P.l-P.r)/nc,ch=(h-P.t-P.b)/nr;
@@ -572,6 +581,40 @@ function luckPanel(H,best,valid){
   else if(best.te.s.sharpe>=Math.max(H.bhte.sharpe,medTe)){v='Held up.';why=`The best training square kept a Sharpe of ${f2(best.te.s.sharpe)} on the unseen years, at least as good as buy & hold (${f2(H.bhte.sharpe)}) and the typical square (${f2(medTe)}).`}
   else{v='Faded.';why=`The best training square fell to ${f2(best.te.s.sharpe)} on the unseen years, below ${H.bhte.sharpe>medTe?'buy & hold ('+f2(H.bhte.sharpe)+')':'the typical square ('+f2(medTe)+')'}. That is what over-fitting looks like.`}
   $('verdict').innerHTML=`<b>${v}</b>${esc(why)}`;
+}
+
+// Walk-forward: each January, pick the best-Sharpe square on all data before it; trade that square for the year.
+function walkForward(H,valid){
+  const s=STRATS[S.st],W=H.W,n=D.c.length,sh=S.dir==='ls',starts=[];
+  for(let i=W+2;i<n;i++)if(D.d[i].slice(0,4)!==D.d[i-1].slice(0,4)&&i-(W+1)>=2*D.ppy)starts.push(i);
+  if(!starts.length)return null;
+  const tgt=new Float64Array(n),picks=[],sigs={};
+  starts.forEach((ys,k)=>{const ye=k+1<starts.length?starts[k+1]:n;
+    let best=null,bs=-Infinity;for(const c of valid){const v=stats(c.ret,W+1,ys,D.ppy).sharpe;if(v>bs){bs=v;best=c}}
+    const key=best.a+'|'+best.b,sg=sigs[key]||(sigs[key]=s.sig(best.a,best.b,sh));
+    for(let i=ys;i<ye;i++)tgt[i]=sg[i];picks.push({y:D.d[ys].slice(0,4),c:best,sh:bs,ys,ye})});
+  const r=run(tgt,W,{cost:S.cost,fill:S.fill,light:true});
+  for(const p of picks){p.wf=stats(r.ret,p.ys,p.ye,D.ppy).tot;p.mine=R?stats(R.ret,p.ys,p.ye,D.ppy).tot:NaN;p.hold=stats(R.bh,p.ys,p.ye,D.ppy).tot}
+  return{r,picks,a:starts[0]}}
+function drawWalkForward(H,valid){
+  const el=$('wfsum');if(!R){el.innerHTML='';return}
+  const WF=walkForward(H,valid);
+  if(!WF){el.innerHTML='';$('wfpicks').innerHTML='';$('wfverdict').textContent='Not enough history: walk-forward needs 2 years to learn from before its first pick.';setup($('cwf'));return}
+  const n=D.c.length,a=WF.a,sp=STRATS[S.st].p,nm=k=>sp[k].label.split(' (')[0];
+  const eq=(ret)=>{const e=new Float64Array(n).fill(NaN);e[a-1]=1e4;for(let k=a;k<n;k++)e[k]=e[k-1]*(1+ret[k]);return e};
+  const ew=eq(WF.r.ret),em=eq(R.ret),eh=eq(R.bh);
+  plot($('cwf'),{i0:a-1,i1:n-1,series:[{lab:'Walk-forward',data:ew,color:C.s1},{lab:'Your settings',data:em,color:C.s3},{lab:'Buy & hold',data:eh,color:C.s2}],log:true,yfmt:money,
+    endfmt:o=>money(o.v),tip:i=>`<b>${D.d[i]}</b><span style="color:${C.s1}">■</span> Walk-forward ${money(ew[i])}<br><span style="color:${C.s3}">■</span> Your settings ${money(em[i])}<br><span style="color:${C.s2}">■</span> Buy &amp; hold ${money(eh[i])}`});
+  const sw=stats(WF.r.ret,a,n,D.ppy),sm=stats(R.ret,a,n,D.ppy),shd=stats(R.bh,a,n,D.ppy);
+  const row=(lab,st)=>`<tr><td>${lab}</td><td>${pct(st.cagr)}</td><td>${f2(st.sharpe)}</td><td>${pct0(-st.mdd)}</td><td>${money(1e4*(1+st.tot))}</td></tr>`;
+  el.innerHTML=`<tr><th>${D.d[a]} → ${D.d[n-1]}</th><th>Return / yr</th><th>Sharpe</th><th>Worst drop</th><th>$10k became</th></tr>`+
+    row('Walk-forward (re-optimised every year)',sw)+row(`Your settings (${nm(0)} ${S.a} · ${nm(1)} ${S.b})`,sm)+row('Buy &amp; hold',shd);
+  const d=sw.sharpe-sm.sharpe,dh=sw.sharpe-shd.sharpe;
+  $('wfverdict').innerHTML=`<b>${dh<0?'Optimising lost to buy & hold.':d>0.1?'Optimising helped.':d<-0.1?'Optimising hurt.':'Optimising made little difference.'}</b>`+
+    esc(`Re-picking the best square every year gave a Sharpe of ${f2(sw.sharpe)}, against ${f2(sm.sharpe)} for keeping your settings and ${f2(shd.sharpe)} for buy & hold over the same years.`+
+    (d>0.1&&dh>0?' Check it on other symbols before trusting it: one market is a small sample.':''));
+  $('wfpicks').innerHTML=`<tr><th>Year</th><th>Picked</th><th>Sharpe before</th><th>That year</th><th>Your settings</th><th>Buy &amp; hold</th></tr>`+
+    WF.picks.map(p=>`<tr><td>${p.y}</td><td>${nm(0)} ${p.c.a} · ${nm(1)} ${p.c.b}</td><td>${f2(p.sh)}</td><td class="${p.wf>=0?'pos':'neg'}">${pct(p.wf)}</td><td class="${p.mine>=0?'pos':'neg'}">${pct(p.mine)}</td><td class="${p.hold>=0?'pos':'neg'}">${pct(p.hold)}</td></tr>`).join('');
 }
 
 // ------------------------------------------------------------------ Monte Carlo tab
@@ -667,7 +710,8 @@ function init(){
   addEventListener('hashchange',()=>{const old=S.sym;readHash();if(S.sym!==old)loadSym(S.sym,location.hash.includes('cost='));else refresh()});
   loadSym(S.sym,location.hash.includes('cost='));
 }
-window.Studio={STRATS,run,stats,ema,vwap:n=>VW(n),get D(){return D},set D(v){D=v;MEMO={}},S,refresh,windowOf,splitIdx,gridWarm};
+window.Studio={STRATS,run,stats,ema,vwap:n=>VW(n),get D(){return D},set D(v){D=v;MEMO={};HM=null},S,refresh,windowOf,splitIdx,gridWarm,
+  wf:()=>{const H=computeHeat();return walkForward(H,H.cells.filter(Boolean))}};
 init();
 </script>
 </body>

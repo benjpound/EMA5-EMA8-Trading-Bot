@@ -110,13 +110,14 @@ def live_mask(P, warm=WARM):
     return (days >= warm) & P.notna().values
 
 
-def sim(P, cash, targets, live):
+def sim(P, cash, targets, live, tlive=None):
     """targets: list of T x N arrays (decided on each close). Returns list of pooled daily returns (equal money per live
-    coin). A decision on close t is traded on close t+1 and earns from day t+2, as research.simulate(lag=1)."""
+    coin). A decision on close t is traded on close t+1 and earns from day t+2, as research.simulate(lag=1).
+    tlive: days whose decisions count (default: the live days)."""
     Rm = P.pct_change().fillna(0.0).values
     T, N = Rm.shape
     K = len(targets)
-    tg = np.concatenate([np.where(live, x, 0.0) for x in targets], axis=1)
+    tg = np.concatenate([np.where(live if tlive is None else tlive, x, 0.0) for x in targets], axis=1)
     Rk, Lk = np.tile(Rm, K), np.tile(live, K)
     c = cash.values
     w = np.zeros(N * K)
@@ -155,7 +156,8 @@ def walk_forward(P, cash, sigs, names, rets, live, lookback_years=None):
         start = P.index[0] if lookback_years is None else pd.Timestamp(f"{y - lookback_years}-01-01")
         sc = {k: sharpe(rets[k], cash, start, end) for k in names}
         best = max(sc, key=sc.get)
-        picks.append((y, best, sc[best]))
+        days = int(((r := rets[best][start:end]) != 0).sum())
+        picks.append((y, best, sc[best], days))
         rows = (P.index.year == y)
         tgt[rows] = sigs[best].values[rows]
     return sim(P, cash, [tgt], live)[0], picks
@@ -176,13 +178,17 @@ def study(tickers, label, offline, out, validate=False):
     have_vol = [t for t in P.columns if (V[t] > 0).mean() > 0.5]
     out.append(f"Volume data on {len(have_vol)} of {P.shape[1]} coins (VWAP falls back to a plain average without it).\n")
     if validate:
-        # this simulator must match the one the edge passed with (cryptotrend.pooled) on the frozen rule
-        lv = live_mask(P, warm=ct.LOOKBACK + 1)
-        mine = sim(P, cash, [ct.signals(P).values], lv)[0]
+        # this simulator must match the one the edge passed with (cryptotrend.pooled) on the frozen rule. The original
+        # also acts on the signal from the day before a coin joins, so allow that here for the comparison.
+        lv, lv0 = live_mask(P, warm=ct.LOOKBACK + 1), live_mask(P, warm=ct.LOOKBACK)
+        sig = ct.signals(P).values
+        per = np.column_stack([sim(P.iloc[:, [j]], cash, [sig[:, [j]]], lv0[:, [j]])[0].values for j in range(P.shape[1])])
+        n = lv.sum(1)
+        mine = pd.Series(np.where(n > 0, (per * lv).sum(1) / np.maximum(n, 1), 0.0), P.index)
         ref, _ = ct.pooled(P, cash)
-        d = (mine - ref)[mine.index >= mine.ne(0).idxmax()].abs()
-        out.append(f"Simulator check vs cryptotrend.pooled (frozen rule): largest daily difference {d.max():.2e}, "
-                   f"mean {d.mean():.2e}.\n")
+        d = (mine - ref).abs()
+        out.append(f"Simulator check against cryptotrend.pooled, the code the edge passed with (frozen rule, every day "
+                   f"since 2014): largest daily difference {d.max():.1e}.\n")
     live = live_mask(P)
     sigs = signals(P, H, L, V)
     names = list(sigs)
@@ -206,8 +212,9 @@ def study(tickers, label, offline, out, validate=False):
             out.append(txt)
             res.setdefault(nm, []).append(al)
     out.append("\n### Walk-forward picks (setting, its Sharpe on the data before)\n\n| Year | C1 expanding | C2 rolling 3y |\n|---|---|---|")
-    for (y, k1, s1), (_, k2, s2) in zip(p1, p2):
-        out.append(f"| {y} | {k1} ({s1:.2f}) | {k2} ({s2:.2f}) |")
+    pk = lambda k, s, d: f"{k} ({s:.2f})" if d >= 365 else f"{k} (picked on under a year of data)"
+    for (y, k1, s1, d1), (_, k2, s2, d2) in zip(p1, p2):
+        out.append(f"| {y} | {pk(k1, s1, d1)} | {pk(k2, s2, d2)} |")
     sh = sorted(((sharpe(rets[k], cash, OOS, end), k) for k in names), reverse=True)
     out.append(f"\n### All 56 settings, Sharpe {OOS[:4]}-today (frozen rule: {sharpe(base, cash, OOS, end):.2f}, "
                f"buy & hold: {sharpe(bh, cash, OOS, end):.2f})\n")
