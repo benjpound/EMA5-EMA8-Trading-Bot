@@ -76,6 +76,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
             except Exception as e:
                 return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode(), "application/json")
+        if path == "/api/cryptobot":
+            try:
+                with open(os.path.join(ROOT, "state", "cryptobot.json"), "rb") as f:
+                    return self._send(200, f.read(), "application/json")
+            except FileNotFoundError:
+                return self._send(200, b'{"none": true}', "application/json")
         if path in ("/api/core", "/api/crypto"):
             return self._send(200, cached_report("coreport" if path == "/api/core" else "cryptotrend"), "application/json")
         if path == "/api/state":

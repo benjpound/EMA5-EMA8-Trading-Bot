@@ -557,8 +557,22 @@ async function showCrypto(){
  <h3 style="margin:10px 0 4px">What it holds now: ${pc(r.invested)} in coins, ${pc(1-r.invested)} in cash</h3>
  <table><tr><th>Coin</th><th>Price</th><th>Last ${r.lookback} days</th><th>Rule says</th><th>Share</th></tr>
  ${r.coins.map(c=>`<tr><td>${esc(c.alpaca)}</td><td>${c.price<1?c.price.toPrecision(3):c.price.toLocaleString(undefined,{maximumFractionDigits:2})}</td><td class="${cl(c.ret28)}">${pc(c.ret28)}</td><td class="${c.hold?'on':'off'}">${c.hold?'HOLD':'cash'}</td><td>${c.hold?pc(c.weight):'–'}</td></tr>`).join('')}</table>
+ <div id="cry_bot"></div>
  <div class="note">Full tests: reports/edge_hunt.md, edge_hunt3.md, and tools/edge_hunt3_robustness.py.</div>`;
  drawLines(document.getElementById('cry_cv'),[[r.curve.hold,'#9a92cf'],[r.curve.trend,'#34d399']],[]);
+ let b;try{b=await (await fetch('/api/cryptobot')).json()}catch(e){b={none:true}}
+ const box=document.getElementById('cry_bot');if(!box)return;
+ if(b.none){box.innerHTML=`<h3 style="margin:12px 0 4px">Your Alpaca paper account</h3><div class="edge">Not trading yet. 1) Make a free paper account at app.alpaca.markets and generate <b>paper</b> API keys. 2) Double-click <b>set-alpaca-keys.bat</b> in the strategy-lab folder and type them there (never paste keys into a chat). 3) Double-click <b>start-crypto-bot.bat</b> and leave it open: it trades once a day just after 00:00 UTC.</div>`;return}
+ const sn=b.snapshots||[],last=sn[sn.length-1],nav=last?last.nav:b.budget,ret=nav/b.budget-1,run=(b.runs||[]).slice(-1)[0];
+ const ords=(b.orders||[]).slice(-12).reverse();
+ box.innerHTML=`<h3 style="margin:12px 0 4px">Your Alpaca paper account ${esc(b.account||'')}</h3>
+ <div class="edge">Crypto budget ${b.budget.toLocaleString()} USD, started ${esc(b.started.slice(0,10))}. Worth now <b class="${cl(ret)}">${nav.toLocaleString(undefined,{maximumFractionDigits:0})} USD (${pc(ret)})</b>.
+ The backtest rule since ${esc(r.since)}: <b class="${cl(r.forward.trend)}">${pc(r.forward.trend)}</b>; holding the coins: ${pc(r.forward.hold)}.
+ Last run ${run?esc(run.t.replace('T',' ').slice(0,16))+' UTC for the '+esc(run.date)+' close, '+run.orders+' orders'+(run.errors?`, <span class="neg">${run.errors} failed</span>`:''):'never'}.
+ Holding: ${Object.keys(b.holdings||{}).length?Object.entries(b.holdings).map(([k,v])=>esc(k)+' '+Math.round(v).toLocaleString()).join(', '):'nothing (all cash)'}.</div>
+ ${sn.length>1?'<canvas id="bot_cv"></canvas><div class="note"><span style="color:#34d399">━ paper account crypto sleeve</span></div>':''}
+ ${ords.length?`<table><tr><th>When (UTC)</th><th>Coin</th><th>Side</th><th>Amount</th><th>Filled at</th><th>Status</th></tr>${ords.map(o=>`<tr><td>${esc(o.t.replace('T',' ').slice(0,16))}</td><td>${esc(o.coin)}</td><td class="${o.side==='buy'?'pos':'neg'}">${o.side}</td><td>${o.notional?o.notional.toLocaleString()+' USD':(o.qty||0).toPrecision(4)+' coins'}</td><td>${o.filled_price?o.filled_price.toPrecision(6):'–'}</td><td class="${o.error?'neg':''}">${esc(o.error?o.error.slice(0,60):(o.status||''))}</td></tr>`).join('')}</table>`:''}`;
+ if(sn.length>1)drawLines(document.getElementById('bot_cv'),[[sn.map(x=>x.nav),'#34d399']],[]);
 }
 document.getElementById('crybtn').onclick=()=>{const el=document.getElementById('cry');if(el.style.display==='block')el.style.display='none';else showCrypto()};
 async function showCore(){

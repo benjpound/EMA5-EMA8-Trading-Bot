@@ -228,3 +228,26 @@ Alpaca can trade. Hold a coin while its price is above where it was 28 days ago,
 | Edge (t) | 2.4 | 1.0, not yet statistically sure |
 
 Paper trade it before anything else.
+
+## Paper trading the crypto edge on Alpaca
+
+`lab/cryptobot.py` trades the crypto rule on an **Alpaca paper account**, which uses fake money. It only talks to
+`paper-api.alpaca.markets`, and it refuses any account whose number does not start with `PA`.
+
+To start it:
+
+1. Make a free account at app.alpaca.markets. On the **Paper** account, generate API keys; paper key IDs start with `PK`.
+2. Double-click `set-alpaca-keys.bat` and type the keys there. They are saved for your Windows user only. A key that
+   does not start with `PK` is refused, because it looks like a real-money key. Never paste keys into a chat.
+3. Double-click `start-crypto-bot.bat` and leave it open. `install-shortcuts.ps1` can also start it at login.
+
+Once a day, just after 00:00 UTC, the bot:
+
+* reads the last complete daily close (never the day still forming);
+* sells coins that turned off;
+* buys coins that turned on, each with an equal share of the crypto budget (`crypto_budget_usd` in `config.json`,
+  default 10,000);
+* logs every order and fill to `state/cryptobot.json`.
+
+The **Crypto edge** panel shows the account's value next to the backtest's forward record. To see what it would do
+without keys or orders, run `py -m lab.cryptobot --dry-run`.

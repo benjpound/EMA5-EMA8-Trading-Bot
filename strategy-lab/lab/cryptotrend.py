@@ -28,11 +28,12 @@ COINS = {"BTC-USD": "BTC/USD", "ETH-USD": "ETH/USD", "SOL-USD": "SOL/USD", "XRP-
          "GRT6719-USD": "GRT/USD", "MKR-USD": "MKR/USD", "SUSHI-USD": "SUSHI/USD", "XTZ-USD": "XTZ/USD", "YFI-USD": "YFI/USD"}
 
 
-def panel(offline=False):
+def panel(offline=False, max_age_h=20):
     S = {}
     for t in COINS:
         try:
-            S[t] = pd.Series({pd.Timestamp(r[0]): r[5] for r in md.load_symbol(t, offline=offline)}).sort_index()
+            rows = md.load_symbol(t, max_age_h=max_age_h, offline=offline)
+            S[t] = pd.Series({pd.Timestamp(r[0]): r[5] for r in rows}).sort_index()
         except Exception:
             continue
     idx = pd.date_range(min(s.index[0] for s in S.values()), max(s.index[-1] for s in S.values()), freq="D")
