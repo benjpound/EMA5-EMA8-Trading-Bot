@@ -104,6 +104,55 @@ def load_symbol(sym, max_age_h=20, offline=False, need_volume=False):
     return rows
 
 
+def fetch_intraday(sym, interval="60m", rng="730d"):
+    """[(local time "YYYY-MM-DD HH:MM", open, high, low, close, volume)] for regular-hours bars Yahoo has (hourly bars go back
+    about 730 trading days; 5-minute bars about 60). Times are in the exchange's own time zone."""
+    from zoneinfo import ZoneInfo
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval={interval}&range={rng}"
+    j = json.loads(_get(url))["chart"]["result"][0]
+    tz = ZoneInfo(j["meta"].get("exchangeTimezoneName") or "America/New_York")
+    q = j["indicators"]["quote"][0]
+    step = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600}.get(interval, 0)
+    rows = []
+    for k, t in enumerate(j.get("timestamp") or []):
+        vals = (q["open"][k], q["high"][k], q["low"][k], q["close"][k])
+        if any(v is None or (isinstance(v, float) and math.isnan(v)) or v <= 0 for v in vals):
+            continue
+        loc = dt.datetime.fromtimestamp(t, tz)
+        if loc.hour * 60 + loc.minute >= 16 * 60 and step:  # the zero-length "last price" stamp at the close
+            continue
+        rows.append((loc.strftime("%Y-%m-%d %H:%M"),) + tuple(float(v) for v in vals) + (float(q["volume"][k] or 0),))
+    return rows
+
+
+def load_intraday(sym, interval="60m", max_age_h=20, offline=False):
+    """Intraday bars, cached in data/cache/intraday. New downloads are merged into the cache, so the history grows
+    beyond Yahoo's window the longer the lab runs."""
+    p = os.path.join(CACHE, "intraday", f"{sym}_{interval}.csv")
+    old = {}
+    if os.path.exists(p):
+        with open(p) as f:
+            old = {r[0]: (r[0],) + tuple(float(x) for x in r[1:]) for r in list(csv.reader(f))[1:]}
+        if offline or _fresh(p, max_age_h):
+            return [old[k] for k in sorted(old)]
+    if offline:
+        raise FileNotFoundError(f"{sym} {interval} bars are not in the cache (offline)")
+    rng = {"60m": "730d", "30m": "60d", "15m": "60d", "5m": "60d", "1m": "7d"}.get(interval, "60d")
+    new = fetch_intraday(sym, interval, rng)
+    if new:  # the newest day may still be forming: drop the cached copy of any day the download covers
+        days = {r[0][:10] for r in new}
+        old = {k: v for k, v in old.items() if k[:10] not in days}
+    old.update({r[0]: r for r in new})
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["time", "open", "high", "low", "close", "volume"])
+        w.writerows(old[k] for k in sorted(old))
+    os.replace(tmp, p)
+    return [old[k] for k in sorted(old)]
+
+
 def load_tbill(max_age_h=20, offline=False):
     p = _cache_path("_TBILL")
     if offline or _fresh(p, max_age_h):
