@@ -164,6 +164,33 @@ a synthetic self-test that shows the delay effect (it proves the plumbing, not t
 - City button **Test a strategy**: pick a preset or set any family and settings, and see training / holdout / 2009-2018
   results against buy and hold, every gate, and the luck-adjusted verdict.
 
+## Strategy Studio (EMA, VWAP, heat maps, Monte Carlo)
+
+Click **✦ Strategy Studio** in the city's top bar, or open http://127.0.0.1:8765/studio while the lab is running.
+To open it on its own, run `python -m lab.serve`, then go to `/studio`.
+
+- **Backtest** any Yahoo symbol (SPY, QQQ, GLD, BTC-USD, ^GSPC, AAPL and so on) with four rules:
+  - EMA cross;
+  - price vs VWAP, with a band;
+  - EMA vs VWAP;
+  - VWAP snap-back, which buys a stretch below the VWAP.
+
+  Each rule runs long-or-cash or long-or-short, and orders fill at the next open or the next close. The page shows candles with the indicators and buy/sell marks, growth of $10,000 against buy & hold, and every trade.
+- **Heat map**: every pair of settings is tested twice, on the training years (where you would pick) and on the unseen years after. The colours compare each setting with buy & hold in the same years. A real edge stays blue on the right-hand map. The luck check estimates how much the best of all those tries would stand out by chance alone, allowing for how alike neighbouring settings are. It then says whether the best training setting held up, faded, or could be luck.
+- **Monte Carlo** reshuffles the strategy's history in blocks of days, or reshuffles its trades. It shows:
+  - the spread of outcomes over the next years (a fan chart);
+  - the chance of a loss;
+  - bad-case and good-case values;
+  - worst-drop odds;
+  - how often it beats buy & hold given the same stretches of market.
+
+How the backtests are kept honest:
+- Signals only use closes up to the day they are made, and a browser test checks that changing future prices never changes past results.
+- Costs default to 5 bp per side for ETFs and stocks, and 30 bp for crypto.
+- Idle cash earns 0% and shorting has no borrow fee.
+
+VWAP on daily bars is a rolling volume-weighted average of the typical price ((high + low + close) / 3). Volume is now stored in the price cache, and older cache files are downloaded again the first time the Studio needs volume.
+
 ## The core portfolio (what to paper trade first)
 
 `tools/edge_research.py` tests ten well-known strategy families on real ETF prices (Yahoo total-return closes, older

@@ -3,6 +3,7 @@ Binds to 127.0.0.1 only, so it is visible on this computer and nowhere else."""
 import argparse
 import http.server
 import os
+import re
 import threading
 import webbrowser
 
@@ -40,6 +41,37 @@ def cached_report(module, max_age=6 * 3600):
     return b'{"loading": true}'
 
 
+SYMBOL = re.compile(r"[A-Z0-9^=.\-]{1,20}")
+
+
+def bars(sym):
+    """Daily bars for the Strategy Studio: open/high/low/close adjusted for splits and dividends (scaled by
+    adjclose/close, so returns are total returns) plus volume. Downloads from Yahoo when the cache is old."""
+    from . import marketdata as md
+    sym = (sym or "").strip().upper()
+    if not SYMBOL.fullmatch(sym):
+        raise ValueError("Type a Yahoo symbol such as SPY, QQQ, GLD or BTC-USD")
+    try:
+        rows = md.load_symbol(sym, need_volume=True)
+    except Exception:
+        try:
+            rows = md.load_symbol(sym, offline=True)  # no network: fall back to the cache, even without volume
+        except FileNotFoundError:
+            raise LookupError(f"No price history found for {sym}. Check the symbol (Yahoo style: BTC-USD, ^GSPC, GC=F).")
+    if len(rows) < 2:
+        raise LookupError(f"Not enough price history for {sym}")
+    g = lambda x: float(f"{x:.6g}")
+    out = {"sym": sym, "d": [], "o": [], "h": [], "l": [], "c": [], "v": []}
+    for d, o, h, l, c, adj, v in rows:
+        f = adj / c
+        out["d"].append(d)
+        for k, x in (("o", o), ("h", h), ("l", l), ("c", c)):
+            out[k].append(g(x * f))
+        out["v"].append(int(v))
+    out["has_volume"] = sum(1 for v in out["v"] if v > 0) > len(rows) // 2
+    return out
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     state_path = os.path.join(ROOT, "state", "state.json")
 
@@ -53,7 +85,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
-        pages = {"/": "index.html", "/index.html": "index.html", "/classic": "classic.html"}
+        pages = {"/": "index.html", "/index.html": "index.html", "/classic": "classic.html", "/studio": "studio.html"}
         if path in pages:
             with open(os.path.join(ROOT, "dashboard", pages[path]), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -74,6 +106,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(body).encode(), "application/json")
             except SystemExit as e:
                 return self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+            except Exception as e:
+                return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode(), "application/json")
+        if path == "/api/bars":
+            import json
+            import urllib.parse
+            sym = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("sym", [""])[0]
+            try:
+                return self._send(200, json.dumps(bars(sym)).encode(), "application/json")
+            except (ValueError, LookupError) as e:
+                return self._send(404, json.dumps({"error": str(e)}).encode(), "application/json")
             except Exception as e:
                 return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode(), "application/json")
         if path == "/api/cryptobot":

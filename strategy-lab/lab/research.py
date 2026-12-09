@@ -235,7 +235,7 @@ def w_pairs(P, a, b, beta, z_in=2.0, win=60):
 def overnight(a0, a1, sym="SPY", cost=0.0001):
     """Buy at the close, sell at the next open, every day. Uses raw open/close prices."""
     rows = md.load_symbol(sym, offline=True)
-    df = pd.DataFrame(rows, columns=["d", "o", "h", "l", "c", "adj"]).set_index("d")
+    df = pd.DataFrame([r[:6] for r in rows], columns=["d", "o", "h", "l", "c", "adj"]).set_index("d")
     df.index = pd.to_datetime(df.index)
     on = (df["o"] / df["c"].shift(1) - 1 - 2 * cost)
     intra = df["c"] / df["o"] - 1

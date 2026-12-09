@@ -35,7 +35,7 @@ def _get(url, tries=3):
 
 
 def fetch_yahoo(sym):
-    """[(date, open, high, low, close, adjclose)] for every trading day Yahoo has."""
+    """[(date, open, high, low, close, adjclose, volume)] for every trading day Yahoo has."""
     now = int(time.time()) + 86400
     url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?period1=0&period2={now}"
            "&interval=1d&events=div%2Csplit&includeAdjustedClose=true")
@@ -43,17 +43,20 @@ def fetch_yahoo(sym):
     ts = j.get("timestamp") or []
     q = j["indicators"]["quote"][0]
     adj = j["indicators"].get("adjclose", [{}])[0].get("adjclose") or q["close"]
+    vol = q.get("volume") or [None] * len(ts)
     off = j["meta"].get("gmtoffset", 0)
     rows = []
     for k, t in enumerate(ts):
         vals = (q["open"][k], q["high"][k], q["low"][k], q["close"][k], adj[k])
         if any(v is None or (isinstance(v, float) and math.isnan(v)) or v <= 0 for v in vals):
             continue
+        v = vol[k] if k < len(vol) else None
+        v = float(v) if v is not None and not (isinstance(v, float) and math.isnan(v)) and v > 0 else 0.0
         d = dt.datetime.utcfromtimestamp(t + off).strftime("%Y-%m-%d")
         if rows and rows[-1][0] == d:
-            rows[-1] = (d,) + vals
+            rows[-1] = (d,) + vals + (v,)
         else:
-            rows.append((d,) + vals)
+            rows.append((d,) + vals + (v,))
     return rows
 
 
@@ -78,20 +81,26 @@ def _fresh(path, max_age_h):
     return os.path.exists(path) and time.time() - os.path.getmtime(path) < max_age_h * 3600
 
 
-def load_symbol(sym, max_age_h=20, offline=False):
+def load_symbol(sym, max_age_h=20, offline=False, need_volume=False):
+    """Rows (date, open, high, low, close, adjclose, volume). Caches written before volume was stored read as volume 0;
+    with need_volume they are downloaded again (unless offline)."""
     p = _cache_path(sym)
-    if offline or _fresh(p, max_age_h):
-        if os.path.exists(p):
-            with open(p) as f:
-                return [(r[0],) + tuple(float(x) for x in r[1:]) for r in list(csv.reader(f))[1:]]
-        if offline:
-            raise FileNotFoundError(f"{sym} is not in the price cache (offline)")
+    if os.path.exists(p) and (offline or _fresh(p, max_age_h)):
+        with open(p) as f:
+            data = list(csv.reader(f))
+        has_vol = bool(data) and len(data[0]) >= 7
+        if offline or has_vol or not need_volume:
+            return [(r[0],) + tuple(float(x) for x in r[1:6]) + (float(r[6]) if has_vol else 0.0,) for r in data[1:]]
+    if offline:
+        raise FileNotFoundError(f"{sym} is not in the price cache (offline)")
     rows = fetch_yahoo(sym)
     os.makedirs(CACHE, exist_ok=True)
-    with open(p, "w", newline="") as f:
+    tmp = p + ".tmp"
+    with open(tmp, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["date", "open", "high", "low", "close", "adjclose"])
+        w.writerow(["date", "open", "high", "low", "close", "adjclose", "volume"])
         w.writerows(rows)
+    os.replace(tmp, p)  # a reader never sees a half-written file
     return rows
 
 
