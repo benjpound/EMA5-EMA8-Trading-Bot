@@ -36,6 +36,13 @@ class FakeAlpaca:
         self.held[symbol] = self.held.get(symbol, 0) + notional / 100.0
         return {"id": oid, "status": "accepted"}
 
+    def sell(self, symbol, qty, tag):
+        oid = f"o{len(self.sent)}"
+        self.sent.append(("trim", symbol, qty))
+        self.held[symbol] -= qty
+        self._orders[oid] = {"status": "filled", "filled_qty": qty, "filled_avg_price": 100.0}
+        return {"id": oid, "status": "accepted"}
+
     def close(self, symbol):
         oid = f"o{len(self.sent)}"
         self.sent.append(("sell", symbol, None))
@@ -55,6 +62,15 @@ def fake_panel(up=("BTC-USD", "SOL-USD"), down=("ETH-USD",), end="2026-12-10"):
     for t in down:
         cols[t] = np.linspace(100, 50, 80)
     P = pd.DataFrame(cols, index=idx)
+    return lambda: (P, pd.Series(0.0001, index=idx))
+
+
+def wild_panel():
+    """BTC rises smoothly, SOL rises but swings 8% a day, ETH falls."""
+    idx = pd.date_range(end="2026-12-10", periods=80, freq="D")
+    zig = np.array([1.08 if i % 2 else 0.92 for i in range(80)])
+    P = pd.DataFrame({"BTC-USD": np.linspace(50, 100, 80), "SOL-USD": np.linspace(50, 100, 80) * zig,
+                      "ETH-USD": np.linspace(100, 50, 80)}, index=idx)
     return lambda: (P, pd.Series(0.0001, index=idx))
 
 
@@ -105,6 +121,49 @@ class Bot(unittest.TestCase):
         S, _ = cb.run_once(api, 9000, panel=fake_panel(), today=dt.date(2026, 12, 10), log=lambda m: None)
         self.assertAlmostEqual(S["cash"], 9000 - 2 * 3000, places=2)
         self.assertAlmostEqual(S["snapshots"][-1]["nav"], 9000, places=2)
+
+    def test_vol_target_is_off_by_default(self):
+        import json
+        with open(os.path.join(cb.ROOT, "config.json")) as f:
+            self.assertEqual(json.load(f).get("crypto_vol_target"), 0)
+        api = FakeAlpaca()
+        cb.run_once(api, 9000, panel=wild_panel(), today=dt.date(2026, 12, 10), log=lambda m: None)
+        self.assertEqual(sorted(api.sent), [("buy", "BTC/USD", 3000.0), ("buy", "SOL/USD", 3000.0)])  # full shares
+
+    def test_vol_target_buys_less_of_wild_coins(self):
+        _, sig = cb.latest_signals(dt.date(2026, 12, 10), wild_panel())
+        self.assertGreater(sig["SOL/USD"][2], 2.0)  # about 290% a year
+        self.assertLess(sig["BTC/USD"][2], 0.6)
+        api = FakeAlpaca()
+        cb.run_once(api, 9000, panel=wild_panel(), today=dt.date(2026, 12, 10), log=lambda m: None, vt=0.6)
+        buys = {s: n for side, s, n in api.sent if side == "buy"}
+        self.assertEqual(buys["BTC/USD"], 3000.0)
+        self.assertAlmostEqual(buys["SOL/USD"], 3000 * 0.6 / sig["SOL/USD"][2], places=1)
+        self.assertNotIn("ETH/USD", buys)
+
+    def test_vol_target_trims_and_tops_up_past_the_threshold_only(self):
+        sig = {"BTC/USD": (True, 0.1, 0.3), "SOL/USD": (True, 0.1, 1.2), "ETH/USD": (False, -0.1, 0.5)}
+        coins = set(sig)
+        held = {"BTC/USD": {"qty": 20, "value": 2000.0}, "SOL/USD": {"qty": 30, "value": 3000.0}, "ETH/USD": {"qty": 5, "value": 500.0}}
+        sells, buys, _, trims = cb.plan(sig, coins, held, 9000, vt=0.6)
+        self.assertEqual(sells, ["ETH/USD"])  # turned off: sold in full, as before
+        self.assertEqual(buys, [("BTC/USD", 1000.0)])  # BTC: target 3000, holds 2000
+        self.assertEqual(len(trims), 1)  # SOL: target 3000 x 0.5 = 1500, holds 3000 -> sell half
+        self.assertEqual(trims[0][0], "SOL/USD")
+        self.assertAlmostEqual(trims[0][1], 0.5)
+        held["BTC/USD"]["value"], held["SOL/USD"]["value"] = 2900.0, 1600.0  # within 5% of the 3000 share: leave alone
+        _, buys, _, trims = cb.plan(sig, coins, held, 9000, vt=0.6)
+        self.assertEqual((buys, trims), ([], []))
+        _, buys, _, trims = cb.plan(sig, coins, held, 9000)  # vol target off: held coins are never resized
+        self.assertEqual((buys, trims), ([], []))
+
+    def test_trim_orders_reach_alpaca_and_cash_follows(self):
+        api = FakeAlpaca(held={"SOL/USD": 30.0})
+        S, orders = cb.run_once(api, 9000, panel=wild_panel(), today=dt.date(2026, 12, 10), log=lambda m: None, vt=0.6)
+        kinds = sorted(k for k, _, _ in api.sent)
+        self.assertIn("trim", kinds)
+        self.assertNotIn("sell", kinds)
+        self.assertAlmostEqual(S["snapshots"][-1]["nav"], 9000 + 3000, places=2)
 
     def test_next_run_is_after_the_daily_close(self):
         t = dt.datetime(2026, 12, 9, 13, 0, tzinfo=dt.timezone.utc)

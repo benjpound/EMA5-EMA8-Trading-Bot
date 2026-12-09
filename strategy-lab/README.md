@@ -314,3 +314,9 @@ Once a day, just after 00:00 UTC, the bot:
 
 The **Crypto edge** panel shows the account's value next to the backtest's forward record. To see what it would do
 without keys or orders, run `py -m lab.cryptobot --dry-run`.
+
+**Optional: smaller positions in wild coins.** In `config.json`, change `"crypto_vol_target": 0` to
+`"crypto_vol_target": 0.6`, then restart the bot. Each coin that is on then gets its share × min(1, 60% ÷ its
+volatility over the last 30 days), and a held coin is topped up or trimmed when it drifts more than 5% of its share
+from that. In round 4 this kept the same Sharpe and cut the worst drop from 65% to 42%, for about 10 points a year
+less return. It gives a smoother ride, not a better edge. With `0` (the default) the bot behaves exactly as before.

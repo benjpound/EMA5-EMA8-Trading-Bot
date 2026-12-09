@@ -6,6 +6,11 @@ Once a day, after the 00:00 UTC daily close:
   2. Leave out coins Alpaca does not list as tradable right now.
   3. Sell coins that turned off. Buy coins that turned on, each with an equal share of the crypto budget's current value.
      Coins already held that are still on are left alone (no daily rebalancing, as in the research).
+Optional, off by default: "crypto_vol_target" in config.json (0.6 is the tested value; 0 = off). Each coin that is on
+then gets its share x min(1, target / its volatility over the last 30 days), so wild coins get smaller positions, and a
+held coin is topped up or trimmed when it is more than 5% of its share away from that. In round 4
+(reports/optimise_crypto.md) this kept the same Sharpe and cut the worst drop from 65% to 42%, for about 10 points a
+year less return. A smoother ride, not a better edge.
 Everything is written to state/cryptobot.json: each run, each order with its fill, and a daily value of the crypto
 sleeve, which the Crypto edge panel shows next to the backtest.
 
@@ -29,6 +34,7 @@ STATE = os.path.join(ROOT, "state", "cryptobot.json")
 BASE = "https://paper-api.alpaca.markets/v2"
 RUN_AFTER_MIN = 10  # minutes after 00:00 UTC, so the daily bar has closed and Yahoo has it
 MIN_ORDER = 10.0  # USD
+REBAL = 0.05  # with a vol target: resize a held coin only when it is this far (share of its allocation) from target
 
 
 class Alpaca:
@@ -76,6 +82,10 @@ class Alpaca:
         return self._call("POST", "/orders", {"symbol": symbol, "notional": f"{notional:.2f}", "side": "buy",
                                               "type": "market", "time_in_force": "gtc", "client_order_id": tag})
 
+    def sell(self, symbol, qty, tag):
+        return self._call("POST", "/orders", {"symbol": symbol, "qty": f"{qty:.9f}".rstrip("0").rstrip("."), "side": "sell",
+                                              "type": "market", "time_in_force": "gtc", "client_order_id": tag})
+
     def close(self, symbol):
         return self._call("DELETE", "/positions/" + urllib.parse.quote(symbol.replace("/", ""), safe=""))
 
@@ -104,26 +114,53 @@ def now_utc():
 
 
 def latest_signals(today=None, panel=None):
-    """(signal date, {alpaca symbol: (hold?, 28-day return)}) from the last complete UTC daily bar."""
+    """(signal date, {alpaca symbol: (hold?, 28-day return, 30-day volatility a year)}) from the last complete UTC bar."""
     today = today or now_utc().date()
     P, _ = panel() if panel else ct.panel(max_age_h=0)
     P = P[P.index < str(today)]  # today's bar is still forming: never use it
     sig = ct.signals(P)
+    vol = P.pct_change().rolling(30, min_periods=30).std() * 365 ** 0.5
     d = P.index[-1]
     out = {}
     for t, sym in ct.COINS.items():
         if t in P and P[t].notna().iloc[-1] and P[t].shift(ct.LOOKBACK).notna().iloc[-1]:
-            out[sym] = (bool(sig[t].iloc[-1] > 0), float(P[t].iloc[-1] / P[t].iloc[-1 - ct.LOOKBACK] - 1))
+            v = vol[t].iloc[-1]
+            out[sym] = (bool(sig[t].iloc[-1] > 0), float(P[t].iloc[-1] / P[t].iloc[-1 - ct.LOOKBACK] - 1),
+                        float(v) if v == v else None)
     return str(d.date()), out
 
 
-def plan(signals, tradable, held, nav):
-    """Orders for one day. Sell what turned off, buy what turned on (equal share of the sleeve's value each)."""
+def size(sig, vt):
+    """Fraction of a coin's equal share to hold: 1 when on (0 when off); with a vol target, min(1, target / volatility)."""
+    if not sig[0]:
+        return 0.0
+    if not vt or vt <= 0:
+        return 1.0
+    v = sig[2] if len(sig) > 2 else None
+    return 1.0 if not v or v <= 0 else min(1.0, vt / v)
+
+
+def plan(signals, tradable, held, nav, vt=0.0):
+    """Orders for one day: (sells, buys, universe, trims). Sell what turned off, buy what turned on (an equal share of the
+    sleeve's value each). With a vol target, buy share x size, and top up or trim held coins more than REBAL off target.
+    trims: [(coin, fraction of the holding to sell)]."""
     universe = [s for s in signals if s in tradable]
     share = nav / max(len(universe), 1)
     sells = [s for s in held if s in signals and not signals[s][0]]
-    buys = [(s, share) for s in universe if signals[s][0] and s not in held]
-    return sells, buys, universe
+    buys, trims = [], []
+    for s in universe:
+        f = size(signals[s], vt)
+        if f <= 0:
+            continue
+        if s not in held:
+            buys.append((s, share * f))
+        elif vt and vt > 0:
+            diff = share * f - held[s]["value"]
+            if diff > REBAL * share:
+                buys.append((s, diff))
+            elif diff < -REBAL * share and held[s]["value"] > 0:
+                trims.append((s, min(1.0, -diff / held[s]["value"])))
+    return sells, buys, universe, trims
 
 
 def _settle(api, S):
@@ -145,7 +182,7 @@ def _settle(api, S):
             o["checks"] = o.get("checks", 0) + 1
 
 
-def run_once(api, budget, dry=False, today=None, panel=None, log=print):
+def run_once(api, budget, dry=False, today=None, panel=None, log=print, vt=0.0):
     S = load_state() or {"budget": budget, "cash": float(budget), "started": now_utc().isoformat(timespec="seconds"),
                          "last_signal_date": None, "runs": [], "orders": [], "snapshots": []}
     acct = api.account() if api else {"account_number": "dry run", "cash": str(budget)}
@@ -159,15 +196,20 @@ def run_once(api, budget, dry=False, today=None, panel=None, log=print):
     tradable = api.tradable() if api else set(signals)
     mine = {s: v for s, v in held.items() if s in signals}
     nav = S["cash"] + sum(v["value"] for v in mine.values())
-    sells, buys, universe = plan(signals, tradable, mine, nav)
+    sells, buys, universe, trims = plan(signals, tradable, mine, nav, vt)
     skipped = [s for s in signals if s not in tradable]
     cash_free = float(acct.get("non_marginable_buying_power") or acct.get("cash") or 0)
-    sold = sum(mine[s]["value"] for s in sells)  # sells go first and free their cash
+    sold = sum(mine[s]["value"] for s in sells) + sum(mine[s]["value"] * f for s, f in trims)  # sells go first
     sleeve_cash, cash_free = S["cash"] + sold, cash_free + sold
     orders = []
+    vol = lambda s: f", 30-day volatility {signals[s][2]:.0%}" if vt and len(signals[s]) > 2 and signals[s][2] else ""
     for s in sells:
         log(f"SELL all {s} (28-day return {signals[s][1]:+.1%})")
         orders.append({"t": now_utc().isoformat(timespec="seconds"), "date": d, "coin": s, "side": "sell", "qty": mine[s]["qty"]})
+    for s, f in trims:
+        q = mine[s]["qty"] * f
+        log(f"TRIM {s}: sell {f:.0%} of it, about ${mine[s]['value'] * f:,.2f}{vol(s)}")
+        orders.append({"t": now_utc().isoformat(timespec="seconds"), "date": d, "coin": s, "side": "sell", "qty": q, "trim": True})
     for s, amt in buys:
         amt = min(amt, sleeve_cash, cash_free if api else amt)
         if amt < MIN_ORDER:
@@ -175,14 +217,16 @@ def run_once(api, budget, dry=False, today=None, panel=None, log=print):
             continue
         sleeve_cash -= amt
         cash_free -= amt
-        log(f"BUY ${amt:,.2f} of {s} (28-day return {signals[s][1]:+.1%})")
+        log(f"BUY ${amt:,.2f} of {s} (28-day return {signals[s][1]:+.1%}{vol(s)})")
         orders.append({"t": now_utc().isoformat(timespec="seconds"), "date": d, "coin": s, "side": "buy", "notional": round(amt, 2)})
     if dry:
         log(f"Dry run: {len(orders)} orders planned for the {d} close, none sent.")
         return S, orders
     for o in orders:
         try:
-            if o["side"] == "sell":
+            if o.get("trim"):
+                x = api.sell(o["coin"], o["qty"], f"ct-{d}-{o['coin'].replace('/', '')}-trim")
+            elif o["side"] == "sell":
                 x = api.close(o["coin"])
             else:
                 x = api.buy(o["coin"], o["notional"], f"ct-{d}-{o['coin'].replace('/', '')}-buy")
@@ -198,7 +242,10 @@ def run_once(api, budget, dry=False, today=None, panel=None, log=print):
     nav = S["cash"] + sum(v["value"] for v in mine.values())
     S["last_signal_date"] = d
     S["holdings"] = {s: round(v["value"], 2) for s, v in mine.items()}
-    S["signals"] = {s: {"hold": h, "ret28": round(r, 4), "tradable": s in tradable} for s, (h, r) in signals.items()}
+    S["signals"] = {s: {"hold": v[0], "ret28": round(v[1], 4), "tradable": s in tradable,
+                        "vol30": round(v[2], 4) if len(v) > 2 and v[2] else None, "size": round(size(v, vt), 4)}
+                    for s, v in signals.items()}
+    S["vol_target"] = vt or 0
     S["snapshots"] = (S["snapshots"] + [{"date": d, "nav": round(nav, 2), "cash": round(S["cash"], 2)}])[-2000:]
     S["runs"] = (S["runs"] + [{"t": now_utc().isoformat(timespec="seconds"), "date": d, "orders": len(orders),
                                "errors": sum(1 for o in orders if o.get("error")), "nav": round(nav, 2),
@@ -223,14 +270,17 @@ def main():
     a = ap.parse_args()
     cfg = json.load(open(os.path.join(ROOT, "config.json")))
     budget = float(cfg.get("crypto_budget_usd", 10000))
+    vt = float(cfg.get("crypto_vol_target", 0) or 0)
     key, sec = os.environ.get("ALPACA_KEY"), os.environ.get("ALPACA_SECRET")
     if not (key and sec) and not a.dry_run:
         sys.exit("No Alpaca paper keys on this PC yet. Double-click set-alpaca-keys.bat once, then start this again.")
     api = Alpaca(key, sec) if key and sec else None
     print(f"Crypto edge paper bot. Budget ${budget:,.0f} (config.json: crypto_budget_usd). Paper account only.", flush=True)
+    print(f"Smaller positions in wild coins: " + (f"ON, volatility target {vt:.0%} (config.json: crypto_vol_target)" if vt > 0
+          else "off (set crypto_vol_target to 0.6 in config.json to turn on)"), flush=True)
     while True:
         try:
-            run_once(api, budget, dry=a.dry_run, log=lambda m: print(m, flush=True))
+            run_once(api, budget, dry=a.dry_run, log=lambda m: print(m, flush=True), vt=vt)
         except RuntimeError as e:
             if "Refusing" in str(e) or "not a paper account" in str(e) or "HTTP 401" in str(e) or "HTTP 403" in str(e):
                 sys.exit(f"stopping: {e}")
