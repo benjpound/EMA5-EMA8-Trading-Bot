@@ -313,6 +313,24 @@ Running the rules the opposite way fails too.
 The lab now caches hourly bars (`marketdata.load_intraday`) and merges every download into the cache. Yahoo only serves
 about 3 years of hourly bars, so this history grows the longer the lab runs.
 
+## Round 6: the crypto rule on other crash-prone assets (no edge found)
+
+`tools/edge_hunt6.py` was pre-registered (committed before it was run) and writes `reports/edge_hunt6.md`.
+
+It ran the frozen 28-day rule on 18 volatile sector, theme and country ETFs, and on 15 3× leveraged ETFs. It also ran
+the 10-day moving-average rule from Han, Yang and Zhou (2013) on both groups. The test period was 2013 to today, with
+0.05% per side.
+
+| Rule | Return/yr | Worst drop | Holding the same assets | Alpha over holding |
+|---|---|---|---|---|
+| 28-day rule, volatile ETFs | +7.8% | 23% | +9.6%, worst drop 42% | +2.5%/yr (t 1.2) |
+| 28-day rule, 3× leveraged ETFs | +12.9% | 39% | +22.0%, worst drop 77% | +2.8%/yr (t 0.5) |
+| 10-day average, both | +7.3% | 37% | +16.3%, worst drop 59% | -0.5%/yr (t -0.2) |
+
+**All three fail** (bar: t 2.39). On these assets the trend rule roughly halves the worst drop, but it gives up about
+as much return as it saves. So it adds no edge here. Crypto's trends are strong enough that dodging crashes pays;
+these assets' trends aren't.
+
 ## Paper trading the crypto edge on Alpaca
 
 `lab/cryptobot.py` trades the crypto rule on an **Alpaca paper account**, which uses fake money. It only talks to
